@@ -182,7 +182,7 @@ public class ServicioPortal(
                         var p = c.Periodo;
                         var recibo = delaFactura.Where(a => a.Periodo == p).Select(a => a.Recibo)
                             .OrderByDescending(r => r.FechaPago).ThenByDescending(r => r.Numero, StringComparer.Ordinal).FirstOrDefault();
-                        var limite = Cobro.FechaLimite(p, diaLimite.TryGetValue(f.Id, out var dia) ? dia : null, diaLimitePredeterminado);
+                        var limite = Cobro.FechaLimite(f, p, diaLimite.TryGetValue(f.Id, out var dia) ? dia : null, diaLimitePredeterminado);
                         var mora = hoy.DayNumber - limite.DayNumber;
                         var estado = c.Pagada ? EstadoCuota.Pagada
                             : p > mesActual ? EstadoCuota.Programada

@@ -155,7 +155,9 @@ public class ServicioCronograma(IBaseDatos db, ParametrosEmpresa parametros, Tim
         var mesDesde = Periodos.De(desde);
         var mesHasta = Periodos.De(hasta);
         var facturas = await db.Facturas.AsNoTracking()
-            .Where(x => x.Estado == EstadoFactura.Vigente && x.PeriodoInicio <= mesHasta && x.PeriodoFin >= mesDesde).ToListAsync(ct);
+            .Where(x => x.Estado == EstadoFactura.Vigente
+                && ((x.PeriodoInicio <= mesHasta && x.PeriodoFin >= mesDesde) || (x.Esporadica && x.FechaServicioFin >= desde && x.FechaServicioInicio <= hasta)))
+            .ToListAsync(ct);
         var ids = facturas.Select(x => x.Id).ToList();
         var pagados = await ReglasCuotas.PagosAsync(db, ids, ct);
         var diaLimite = await db.ProgramacionesCobro.AsNoTracking().Where(p => ids.Contains(p.IdFactura))
@@ -197,9 +199,10 @@ public class ServicioCronograma(IBaseDatos db, ParametrosEmpresa parametros, Tim
         // un abono deja pendiente solo el saldo).
         var mes = Periodos.De(d);
         var cuotas = datos.Facturas
-            .Select(fa => (Factura: fa, Cuota: ReglasCuotas.Cuotas(fa, datos.Pagados.GetValueOrDefault(fa.Id) ?? []).FirstOrDefault(c => c.Periodo == mes)))
+            // La esporádica es una sola cuota (puede vencer en el mes siguiente al de inicio).
+            .Select(fa => (Factura: fa, Cuota: ReglasCuotas.Cuotas(fa, datos.Pagados.GetValueOrDefault(fa.Id) ?? []).FirstOrDefault(c => fa.Esporadica || c.Periodo == mes)))
             .Where(x => x.Cuota is not null)
-            .Select(x => (x.Factura, Cuota: x.Cuota!, Limite: Cobro.FechaLimite(mes, datos.DiaLimite.TryGetValue(x.Factura.Id, out var dia) ? dia : null,
+            .Select(x => (x.Factura, Cuota: x.Cuota!, Limite: Cobro.FechaLimite(x.Factura, mes, datos.DiaLimite.TryGetValue(x.Factura.Id, out var dia) ? dia : null,
                 datos.DiaLimitePredeterminado)))
             .Where(x => x.Limite == d).ToList();
         if (cuotas.Count > 0)

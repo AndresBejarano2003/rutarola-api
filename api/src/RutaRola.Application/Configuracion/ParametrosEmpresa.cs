@@ -26,6 +26,9 @@ public class ParametrosEmpresa(IBaseDatos db)
     public async Task<bool> AcudientesVenAntesDeRecogerAsync(CancellationToken ct = default) =>
         await EnteroAsync(CatalogoConfiguracion.AcudientesVenAntesDeRecoger, ct) == 1;
 
+    /// <summary>0 = sin restricción, 1 = inhabilitado y no se recoge, 2 = inhabilitado pero se recoge con alerta.</summary>
+    public Task<int> EstudiantesEnMoraAsync(CancellationToken ct = default) => EnteroAsync(CatalogoConfiguracion.EstudiantesEnMora, ct);
+
     private async Task<int> EnteroAsync(string clave, CancellationToken ct)
     {
         var parametro = CatalogoConfiguracion.Buscar(clave)!;

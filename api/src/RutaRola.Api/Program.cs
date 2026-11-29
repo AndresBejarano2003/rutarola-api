@@ -22,6 +22,9 @@ try
         Log.Warning("Seed:Demo:Habilitado se ignora en producción sin Seed:Demo:PermitirEnProduccion = true.");
     }
 
+    // No revelar el servidor (`Server: Kestrel`).
+    builder.WebHost.ConfigureKestrel(k => k.AddServerHeader = false);
+
     builder.AgregarSerilog().AgregarServiciosApi();
     var app = builder.Build();
 

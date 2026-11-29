@@ -267,6 +267,8 @@ public class ParadaViaje
     public Guid? IdColegio { get; set; }
     public string? NombreColegio { get; set; }
     public string? DireccionColegio { get; set; }
+    /// <summary>Inhabilitado por falta de pago, pero la empresa eligió recogerlo con una alerta.</summary>
+    public bool InhabilitadoPago { get; set; }
 }
 
 public class Evento

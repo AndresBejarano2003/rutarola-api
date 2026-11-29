@@ -42,7 +42,8 @@ public class ServicioCuentasUnidas(
     IPasswordHasher<Usuario> hasher,
     ServicioAutenticacion autenticacion,
     TimeProvider reloj,
-    ILogger<ServicioCuentasUnidas> logger)
+    ILogger<ServicioCuentasUnidas> logger,
+    IntentosFallidos intentos)
 {
     public const string MensajeSoloAcudientes = "Solo los acudientes pueden unir cuentas.";
     public const string MensajeNoPermite = "no permite unir cuentas de acudientes";
@@ -93,10 +94,15 @@ public class ServicioCuentasUnidas(
         var yo = Acudiente();
         var miEmpresa = contexto.IdEmpresa ?? Guid.Empty;
         var usuarioOCorreo = Texto.Usuario(s.Usuario);
+        if (intentos.Bloqueado(usuarioOCorreo))
+        {
+            throw new ErrorNegocio(IntentosFallidos.Mensaje, CodigoError.Validacion);
+        }
         var otro = await db.Usuarios.IgnoreQueryFilters([FiltrosConsulta.Empresa]).Include(u => u.Rol).Include(u => u.Empresa)
             .FirstOrDefaultAsync(u => u.NombreUsuario == usuarioOCorreo || u.Email == usuarioOCorreo, ct);
         if (otro is null || hasher.VerifyHashedPassword(otro, otro.PasswordHash, s.Contrasena ?? "") == PasswordVerificationResult.Failed)
         {
+            intentos.Fallo(usuarioOCorreo);
             logger.LogInformation("Unir cuentas rechazado para {IdUsuario}: credenciales", yo);
             throw new ErrorNegocio("Usuario o contraseña de la otra cuenta incorrectos.", CodigoError.Validacion);
         }

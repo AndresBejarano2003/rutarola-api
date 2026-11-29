@@ -430,6 +430,10 @@ namespace RutaRola.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("character varying(200)")
                         .HasColumnName("concepto");
 
+                    b.Property<bool>("Esporadica")
+                        .HasColumnType("boolean")
+                        .HasColumnName("esporadica");
+
                     b.Property<string>("Estado")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -447,6 +451,14 @@ namespace RutaRola.Infrastructure.Persistencia.Migraciones
                     b.Property<DateOnly>("FechaEmision")
                         .HasColumnType("date")
                         .HasColumnName("fecha_emision");
+
+                    b.Property<DateOnly?>("FechaServicioFin")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_servicio_fin");
+
+                    b.Property<DateOnly?>("FechaServicioInicio")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_servicio_inicio");
 
                     b.Property<DateOnly?>("FechaVencimiento")
                         .HasColumnType("date")
@@ -495,6 +507,10 @@ namespace RutaRola.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("text")
                         .HasColumnName("observaciones");
 
+                    b.Property<bool>("PagoAnticipado")
+                        .HasColumnType("boolean")
+                        .HasColumnName("pago_anticipado");
+
                     b.Property<DateOnly>("PeriodoFin")
                         .HasColumnType("date")
                         .HasColumnName("periodo_fin");
@@ -506,6 +522,11 @@ namespace RutaRola.Infrastructure.Persistencia.Migraciones
                     b.Property<DateOnly?>("PeriodoRetiro")
                         .HasColumnType("date")
                         .HasColumnName("periodo_retiro");
+
+                    b.Property<string>("TrayectoServicio")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("trayecto_servicio");
 
                     b.Property<string>("UrlPdf")
                         .HasMaxLength(500)
@@ -1546,6 +1567,10 @@ namespace RutaRola.Infrastructure.Persistencia.Migraciones
                     b.Property<Guid>("IdViaje")
                         .HasColumnType("uuid")
                         .HasColumnName("id_viaje");
+
+                    b.Property<bool>("InhabilitadoPago")
+                        .HasColumnType("boolean")
+                        .HasColumnName("inhabilitado_pago");
 
                     b.Property<string>("MotivoAusencia")
                         .HasMaxLength(30)

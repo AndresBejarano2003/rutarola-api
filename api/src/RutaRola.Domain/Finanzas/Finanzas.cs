@@ -42,6 +42,18 @@ public class Factura : EntidadEmpresa
     /// </summary>
     public DateOnly? PeriodoRetiro { get; set; }
     public string? MotivoRetiro { get; set; }
+    /// <summary>
+    /// Contratación esporádica (un día, un trayecto, una semana, 15 días…): un solo cobro por <see cref="ValorMensual"/>
+    /// (aquí = valor total) entre <see cref="FechaServicioInicio"/> y <see cref="FechaServicioFin"/>. El estudiante solo sale
+    /// en la ruta esos días y en <see cref="TrayectoServicio"/> (null = ambos). <see cref="PeriodoInicio"/> = <see cref="PeriodoFin"/>
+    /// = mes de inicio (una sola cuota).
+    /// </summary>
+    public bool Esporadica { get; set; }
+    public DateOnly? FechaServicioInicio { get; set; }
+    public DateOnly? FechaServicioFin { get; set; }
+    public Trayecto? TrayectoServicio { get; set; }
+    /// <summary>Esporádica que se paga ANTES de la ruta: sin el pago no se puede asignar ni se recoge.</summary>
+    public bool PagoAnticipado { get; set; }
     public List<FacturaDetalle> Detalle { get; set; } = [];
 }
 

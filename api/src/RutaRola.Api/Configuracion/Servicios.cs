@@ -96,6 +96,7 @@ public static class Servicios
     public static WebApplication UsarPipelineApi(this WebApplication app)
     {
         app.UseForwardedHeaders();
+        app.UseEncabezadosSeguridad(https: !app.Environment.IsDevelopment());
         // Antes del manejador de errores: registra el código que realmente recibe el cliente (404/409/422),
         // no un 500 por cada ErrorNegocio.
         app.UseSerilogRequestLoggingRutaRola();

@@ -58,7 +58,7 @@ public class ValidadorSolicitudRuta : AbstractValidator<SolicitudRuta>
 /// elimina con asignaciones. Si el administrador cambia el orden de recogida, los recorridos EN CURSO de la ruta
 /// reordenan lo que les falta por visitar y el personal lo ve al instante.
 /// </summary>
-public class ServicioRutas(IBaseDatos db, ServicioRecorridos recorridos) : ServicioCrud<Ruta, RutaDto, SolicitudRuta, FiltrosRuta>(db)
+public class ServicioRutas(IBaseDatos db, ServicioRecorridos recorridos, Finanzas.ServicioHabilitacion habilitacion) : ServicioCrud<Ruta, RutaDto, SolicitudRuta, FiltrosRuta>(db)
 {
     /// <summary>Nuevo orden de recogida guardado en esta petición (para los recorridos en curso).</summary>
     private IReadOnlyList<Guid>? ordenCambiado;
@@ -166,6 +166,21 @@ public class ServicioRutas(IBaseDatos db, ServicioRecorridos recorridos) : Servi
             throw new ErrorNegocio(
                 $"La ruta es de la jornada {jornada} y estos estudiantes son de otra: {string.Join(", ", otraJornada)}.",
                 CodigoError.Validacion);
+        }
+
+        // Inhabilitados por falta de pago: no se pueden agregar (los que ya iban se conservan, marcados en la pantalla).
+        var nuevos = ids.Where(id => r.Estudiantes.All(x => x.IdEstudiante != id)).ToList();
+        if (nuevos.Count > 0)
+        {
+            var condiciones = await habilitacion.CondicionesAsync(null, nuevos, ct);
+            var inhabilitados = condiciones.Estudiantes.Where(c => c.Inhabilitado)
+                .Select(c => estudiantes.First(e => e.Id == c.EstudianteId)).Select(e => $"{e.PrimerNombre} {e.PrimerApellido}").ToList();
+            if (inhabilitados.Count > 0)
+            {
+                throw new ErrorNegocio(
+                    $"{string.Join(", ", inhabilitados)} {(inhabilitados.Count == 1 ? "está inhabilitado" : "están inhabilitados")} por falta de pago. " +
+                    "Registra el pago para agregarlo a la ruta.", CodigoError.Validacion);
+            }
         }
 
         var activa = EstadoRegistro.EsActivo(s.Estado);

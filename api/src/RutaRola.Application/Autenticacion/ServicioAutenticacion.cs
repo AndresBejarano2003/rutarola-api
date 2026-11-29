@@ -20,7 +20,8 @@ public class ServicioAutenticacion(
     IGeneradorTokens tokens,
     IOptions<OpcionesJwt> opciones,
     TimeProvider reloj,
-    ILogger<ServicioAutenticacion> logger)
+    ILogger<ServicioAutenticacion> logger,
+    IntentosFallidos intentos)
 {
     public const string MensajeCredencialesInvalidas = "Usuario o contraseña incorrectos.";
     public const string MensajeSesionInvalida = "Tu sesión expiró. Inicia sesión de nuevo.";
@@ -34,6 +35,11 @@ public class ServicioAutenticacion(
     public async Task<RespuestaLogin> IniciarSesionAsync(SolicitudLogin solicitud, InfoCliente cliente, CancellationToken ct = default)
     {
         var usuarioOCorreo = Texto.Usuario(solicitud.Usuario);
+        if (intentos.Bloqueado(usuarioOCorreo))
+        {
+            logger.LogWarning("Login bloqueado temporalmente por intentos fallidos");
+            throw new ErrorNegocio(IntentosFallidos.Mensaje, CodigoError.NoAutenticado);
+        }
         var usuario = await UsuariosSinFiltro()
             .FirstOrDefaultAsync(u => u.NombreUsuario == usuarioOCorreo || u.Email == usuarioOCorreo, ct);
 
@@ -41,6 +47,7 @@ public class ServicioAutenticacion(
         {
             // Mismo costo que una verificación real: no se revela si el usuario existe.
             hasher.VerifyHashedPassword(new Usuario(), HashFicticio.Value, solicitud.Contrasena ?? "");
+            intentos.Fallo(usuarioOCorreo);
             logger.LogInformation("Login rechazado: usuario inexistente");
             throw new ErrorNegocio(MensajeCredencialesInvalidas, CodigoError.NoAutenticado);
         }
@@ -48,6 +55,7 @@ public class ServicioAutenticacion(
         var resultado = hasher.VerifyHashedPassword(usuario, usuario.PasswordHash, solicitud.Contrasena ?? "");
         if (resultado == PasswordVerificationResult.Failed)
         {
+            intentos.Fallo(usuarioOCorreo);
             logger.LogInformation("Login rechazado: contraseña incorrecta para {IdUsuario}", usuario.Id);
             throw new ErrorNegocio(MensajeCredencialesInvalidas, CodigoError.NoAutenticado);
         }
@@ -56,6 +64,7 @@ public class ServicioAutenticacion(
             usuario.PasswordHash = hasher.HashPassword(usuario, solicitud.Contrasena!);
         }
 
+        intentos.Exito(usuarioOCorreo);
         var titular = await ValidarAccesoAsync(usuario, ct);
         usuario.UltimoLogin = Ahora;
         var (sesionBd, tokensDto) = await CrearSesionAsync(usuario, titular, cliente, ct);

@@ -137,7 +137,7 @@ public class ServicioReportes(IBaseDatos db, ParametrosEmpresa parametros, TimeP
                 .Where(c => c.Periodo <= mesActual && !c.Pagada)
                 .Select(c =>
                 {
-                    var limite = Cobro.FechaLimite(c.Periodo, diaLimite.TryGetValue(fa.Id, out var dia) ? dia : null, predeterminado);
+                    var limite = Cobro.FechaLimite(fa, c.Periodo, diaLimite.TryGetValue(fa.Id, out var dia) ? dia : null, predeterminado);
                     return new CuotaPendienteDto(
                         fa.Id, fa.NumeroFactura, fa.IdAcudiente, fa.NombreAcudiente, fa.NombreEstudiante, Periodos.Texto(c.Periodo), c.Saldo,
                         limite, hoy.DayNumber - limite.DayNumber, c.Valor, c.Pagado);

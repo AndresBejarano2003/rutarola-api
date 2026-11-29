@@ -4,6 +4,8 @@ using RutaRola.Application.Comun;
 using RutaRola.Domain.Enums;
 using RutaRola.Domain.Operacion;
 
+using RutaRola.Application.Finanzas;
+
 namespace RutaRola.Application.Operacion;
 
 /// <summary>
@@ -14,7 +16,7 @@ namespace RutaRola.Application.Operacion;
 public record ParadaDto(
     Guid EstudianteId, string Estudiante, string Grado, string Direccion, string Acudiente, string TelefonoAcudiente,
     EstadoParada Estado, DateTime? HoraAbordo, DateTime? HoraEntrega, string MotivoAusencia, AvisoParadaDto? Aviso = null,
-    string ColegioId = "", string Colegio = "", string DireccionColegio = "");
+    string ColegioId = "", string Colegio = "", string DireccionColegio = "", bool InhabilitadoPago = false);
 
 /// <summary>Un colegio del recorrido (la ruta puede atender varios). <c>colegioId</c> <c>""</c> en recorridos anteriores.</summary>
 public record ColegioRecorridoDto(string ColegioId, string Nombre, string Direccion);
@@ -96,7 +98,8 @@ public class ValidadorFinalizarRecorrido : AbstractValidator<SolicitudFinalizarR
 /// El empleado sale SIEMPRE del token: un conductor o monitora solo ve y modifica los recorridos de sus
 /// asignaciones (datos de menores). El conductor y la monitora comparten el mismo recorrido.
 /// </summary>
-public class ServicioRecorridos(IBaseDatos db, IContextoUsuario contexto, IAvisosRecorrido avisos, TimeProvider reloj)
+public class ServicioRecorridos(
+    IBaseDatos db, IContextoUsuario contexto, IAvisosRecorrido avisos, TimeProvider reloj, Finanzas.ServicioHabilitacion habilitacion)
 {
     private static readonly Dictionary<EstadoParada, EstadoParada[]> Transiciones = new()
     {
@@ -146,6 +149,12 @@ public class ServicioRecorridos(IBaseDatos db, IContextoUsuario contexto, IAviso
         var enRutas = asignaciones.SelectMany(a => a.Ruta.Estudiantes.Select(e => e.IdEstudiante)).Distinct().ToList();
         var conAviso = (await db.AvisosAusencia.AsNoTracking().Where(a => a.Fecha == fecha && enRutas.Contains(a.IdEstudiante))
             .Select(a => a.IdEstudiante).ToListAsync(ct)).ToHashSet();
+        // Cuántos viajan ese día: sin los esporádicos fuera de sus días ni los inhabilitados que no se recogen.
+        var condiciones = await habilitacion.CondicionesAsync(fecha, enRutas, ct);
+        var porEstudiante = condiciones.Estudiantes.ToDictionary(c => c.EstudianteId);
+        bool Viaja(Guid id) => !porEstudiante.TryGetValue(id, out var c)
+            || (ReglasHabilitacion.SeRecoge(c, condiciones.Modo)
+                && (ReglasHabilitacion.Viaja(c, fecha, Trayecto.Recogida) || ReglasHabilitacion.Viaja(c, fecha, Trayecto.Entrega)));
 
         return asignaciones.Select(a =>
             {
@@ -156,7 +165,7 @@ public class ServicioRecorridos(IBaseDatos db, IContextoUsuario contexto, IAviso
                     a.Id, a.IdRuta, ServicioRutas.Etiquetar(a.Ruta), a.Ruta.Jornada, a.Ruta.Sector ?? "", NombresColegios(colegios),
                     colegios.Count == 1 ? colegios[0].Direccion : "", a.Vehiculo.Placa, rol,
                     otro is null ? null : new CompaneroDto(otro.NombreCompleto, otro.Telefono, otro.TipoEmpleado, otro.Foto ?? ""),
-                    a.Ruta.Estudiantes.Count,
+                    a.Ruta.Estudiantes.Count(e => Viaja(e.IdEstudiante)),
                     recorridos.Where(v => v.IdAsignacion == a.Id).OrderBy(v => v.Trayecto).Select(Resumir).ToList(),
                     a.Ruta.Estudiantes.Count(e => conAviso.Contains(e.IdEstudiante)),
                     ReglasAsignacion.Horario(a.HoraInicio, a.HoraFin), colegios);
@@ -199,10 +208,24 @@ public class ServicioRecorridos(IBaseDatos db, IContextoUsuario contexto, IAviso
             .Include(e => e.Acudientes).ThenInclude(x => x.Acudiente).Include(e => e.Colegio)
             .Where(e => orden.Contains(e.Id) && e.Activo).ToListAsync(ct);
         var colegiosRuta = ColegiosDe(asignacion.Ruta);
-        var enRuta = orden.Select(id => estudiantes.FirstOrDefault(e => e.Id == id)).OfType<Domain.Personas.Estudiante>().ToList();
-        if (enRuta.Count == 0)
+        // El esporádico solo viaja en sus días y trayecto; el inhabilitado por falta de pago no se recoge, salvo que la
+        // empresa elija recogerlo con una alerta.
+        var condiciones = await habilitacion.CondicionesAsync(hoy, orden, ct);
+        var porEstudiante = condiciones.Estudiantes.ToDictionary(c => c.EstudianteId);
+        var activos = orden.Select(id => estudiantes.FirstOrDefault(e => e.Id == id)).OfType<Domain.Personas.Estudiante>().ToList();
+        if (activos.Count == 0)
         {
             throw new ErrorNegocio($"{ruta} no tiene estudiantes activos.", CodigoError.Validacion);
+        }
+        var enRuta = activos
+            .Where(e => !porEstudiante.TryGetValue(e.Id, out var c)
+                || (ReglasHabilitacion.Viaja(c, hoy, trayecto) && ReglasHabilitacion.SeRecoge(c, condiciones.Modo)))
+            .ToList();
+        if (enRuta.Count == 0)
+        {
+            throw new ErrorNegocio(
+                $"Hoy ningún estudiante de {ruta} viaja en este trayecto (contrataciones esporádicas de otros días o inhabilitados por falta de pago).",
+                CodigoError.Validacion);
         }
         if (trayecto == Trayecto.Entrega)
         {
@@ -256,6 +279,7 @@ public class ServicioRecorridos(IBaseDatos db, IContextoUsuario contexto, IAviso
                     DireccionColegio = e.Colegio.Direccion,
                     Estado = noAsisten.Contains(e.Id) ? EstadoParada.Ausente : EstadoParada.Pendiente,
                     MotivoAusencia = noAsisten.Contains(e.Id) ? Domain.Enums.MotivoAusencia.NoAsiste : null,
+                    InhabilitadoPago = porEstudiante.TryGetValue(e.Id, out var c) && c.Inhabilitado,
                 };
             }).ToList(),
         };
@@ -644,7 +668,8 @@ public class ServicioRecorridos(IBaseDatos db, IContextoUsuario contexto, IAviso
         v.Paradas.OrderBy(p => p.OrdenRecogida).Select(p => new ParadaDto(
             p.IdEstudiante, p.NombreEstudiante, p.Grado, p.Direccion, p.NombreAcudiente ?? "", p.TelefonoAcudiente ?? "",
             p.Estado, p.HoraRecogida, p.HoraEntrega, TextoMotivo(p.MotivoAusencia), Aviso(avisos, v, p.IdEstudiante),
-            p.IdColegio?.ToString() ?? "", p.NombreColegio ?? v.NombreColegio, p.DireccionColegio ?? v.DireccionColegio ?? "")).ToList(),
+            p.IdColegio?.ToString() ?? "", p.NombreColegio ?? v.NombreColegio, p.DireccionColegio ?? v.DireccionColegio ?? "",
+            p.InhabilitadoPago)).ToList(),
         v.HoraInicio, v.HoraFin, v.IdIniciadoPor?.ToString() ?? "",
         v.FechaOrdenActualizado is { } hora
             ? new CambioOrdenDto(v.IdOrdenActualizadoPor?.ToString() ?? "", v.NombreOrdenActualizadoPor ?? "", hora)

@@ -118,8 +118,18 @@ public class AcudientesController(ServicioAcudientes servicio)
 
 /// <summary>Estudiantes (datos de menores) (<c>personas/estudiantes/estudiantes-http.ts</c>).</summary>
 [PermisosCrud(Permisos.EstudiantesLeer, Permisos.EstudiantesGestionar)]
-public class EstudiantesController(ServicioEstudiantes servicio)
-    : ControladorCrud<EstudianteDto, SolicitudEstudiante, FiltrosEstudiante>(servicio);
+public class EstudiantesController(ServicioEstudiantes servicio, RutaRola.Application.Finanzas.ServicioHabilitacion habilitacion)
+    : ControladorCrud<EstudianteDto, SolicitudEstudiante, FiltrosEstudiante>(servicio)
+{
+    /// <summary>
+    /// Estudiantes inhabilitados por falta de pago y esporádicos con sus días de servicio en <c>fecha</c> (hoy si falta);
+    /// solo los que tienen algo (<c>finanzas/condiciones-estudiantes.ts</c>).
+    /// </summary>
+    [HttpGet("condiciones")]
+    [RequierePermiso(Permisos.EstudiantesLeer)]
+    public Task<RutaRola.Application.Finanzas.CondicionesEstudiantesDto> Condiciones([FromQuery] DateOnly? fecha, CancellationToken ct) =>
+        habilitacion.CondicionesAsync(fecha, null, ct);
+}
 
 /// <summary>Vista de solo lectura de los conductores con su licencia y asignación activa.</summary>
 public class ConductoresController(ServicioConductores servicio) : ControladorApi

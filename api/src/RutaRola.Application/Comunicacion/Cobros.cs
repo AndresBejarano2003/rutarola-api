@@ -74,7 +74,7 @@ public class ServicioCobros(
         var total = 0;
         foreach (var p in programaciones)
         {
-            var limite = Cobro.FechaLimite(periodo, p.DiaLimitePago);
+            var limite = Cobro.FechaLimite(p.Factura, periodo, p.DiaLimitePago);
             if (hoy < limite.AddDays(-p.DiasPrevios) || hoy > limite || pagadas.Contains(p.IdFactura))
             {
                 continue;

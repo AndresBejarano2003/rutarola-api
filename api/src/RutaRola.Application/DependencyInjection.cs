@@ -16,6 +16,8 @@ public static class DependencyInjection
     {
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly, ServiceLifetime.Singleton);
         services.AddScoped<ServicioAutenticacion>();
+        services.AddSingleton<IntentosFallidos>();
+        services.AddScoped<Finanzas.ServicioHabilitacion>();
         services.AddScoped<ServicioPerfil>();
         services.AddScoped<ServicioCuentasUnidas>();
         services.AddScoped<ServicioEmpresas>();

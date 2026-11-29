@@ -2,6 +2,7 @@ using System.Globalization;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using RutaRola.Application.Comun;
+using RutaRola.Domain.Finanzas;
 
 namespace RutaRola.Application.Finanzas;
 
@@ -52,6 +53,15 @@ public static class Cobro
     /// <param name="predeterminado">Parámetro <c>finanzas.dia_limite_pago</c> de la empresa, para facturas sin programación.</param>
     public static DateOnly FechaLimite(DateOnly periodo, int? diaLimitePago, int predeterminado = DiaLimitePredeterminado) =>
         Periodos.Dia(periodo, diaLimitePago ?? predeterminado);
+
+    /// <summary>
+    /// Fecha límite de una cuota de la factura: la esporádica vence el primer día del servicio si se paga antes de la ruta,
+    /// o el último día si se paga después; la mensual, el día límite del mes.
+    /// </summary>
+    public static DateOnly FechaLimite(Factura f, DateOnly periodo, int? diaLimitePago, int predeterminado = DiaLimitePredeterminado) =>
+        f.Esporadica && f.FechaServicioInicio is { } inicio && f.FechaServicioFin is { } fin
+            ? (f.PagoAnticipado ? inicio : fin)
+            : FechaLimite(periodo, diaLimitePago, predeterminado);
 
     /// <summary><c>$ 420.000</c>, como el formato de moneda del frontend.</summary>
     public static string Pesos(decimal valor) => "$ " + Math.Round(valor).ToString("N0", Periodos.Colombia);

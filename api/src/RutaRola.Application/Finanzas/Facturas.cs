@@ -16,7 +16,17 @@ public record FacturaDto(
     Guid Id, string Numero, DateOnly FechaEmision, Guid AcudienteId, Guid EstudianteId, string NombreAcudiente,
     string NombreEstudiante, decimal ValorContratacion, string PeriodoInicio, string PeriodoFin, string Concepto, string Estado,
     string Observaciones, DateTime FechaCreacion, DateTime? FechaActualizacion,
-    string PeriodoRetiro = "", string MotivoRetiro = "", decimal ValorTotal = 0, string CotizacionId = "", string NumeroCotizacion = "");
+    string PeriodoRetiro = "", string MotivoRetiro = "", decimal ValorTotal = 0, string CotizacionId = "", string NumeroCotizacion = "",
+    string Tipo = TiposFactura.Mensual, string FechaInicio = "", string FechaFin = "", string Trayecto = "", bool PagoAnticipado = false);
+
+/// <summary>MENSUAL = contrato por meses; ESPORADICA = un solo cobro por unos días o un trayecto.</summary>
+public static class TiposFactura
+{
+    public const string Mensual = "MENSUAL";
+    public const string Esporadica = "ESPORADICA";
+    /// <summary>Máximo de días de una contratación esporádica (para más, una factura mensual).</summary>
+    public const int DiasMaximosEsporadica = 62;
+}
 
 /// <summary>
 /// Cuota (mes) de una factura con lo pagado y el saldo. <c>estado</c>: PAGADA | VENCIDA (pasó la fecha límite con saldo) |
@@ -42,7 +52,11 @@ public class ValidadorSolicitudRetiro : AbstractValidator<SolicitudRetiro>
 /// <summary><c>numero</c> y los nombres los pone el servidor (si llegan, se ignoran).</summary>
 public record SolicitudFactura(
     DateOnly? FechaEmision, Guid? AcudienteId, Guid? EstudianteId, decimal? ValorContratacion, string? PeriodoInicio,
-    string? PeriodoFin, string? Concepto, string? Estado, string? Observaciones);
+    string? PeriodoFin, string? Concepto, string? Estado, string? Observaciones,
+    string? Tipo = null, string? FechaInicio = null, string? FechaFin = null, string? Trayecto = null, bool PagoAnticipado = false)
+{
+    public bool EsEsporadica => Tipo == TiposFactura.Esporadica;
+}
 
 public record FiltrosFactura(string? Texto = null, Guid? AcudienteId = null, Guid? EstudianteId = null, string? Estado = null);
 
@@ -53,20 +67,41 @@ public class ValidadorSolicitudFactura : AbstractValidator<SolicitudFactura>
         RuleFor(x => x.FechaEmision).NotNull().WithMessage("Ingresa la fecha de emisión.");
         RuleFor(x => x.AcudienteId).NotEmpty().WithMessage("Selecciona el acudiente.");
         RuleFor(x => x.EstudianteId).NotEmpty().WithMessage("Selecciona el estudiante.");
-        RuleFor(x => x.ValorContratacion).NotNull().WithMessage("Ingresa el valor mensual.")
-            .GreaterThanOrEqualTo(1).WithMessage("El valor mensual debe ser mayor que cero.")
-            .LessThan(1_000_000_000).WithMessage("El valor mensual es demasiado alto.");
-        RuleFor(x => x.PeriodoInicio).PeriodoValido("mes inicial");
-        RuleFor(x => x.PeriodoFin).PeriodoValido("mes final");
-        RuleFor(x => x.PeriodoFin)
-            .Must((s, fin) => string.CompareOrdinal(fin, s.PeriodoInicio) >= 0)
-            .When(x => Periodos.EsValido(x.PeriodoInicio) && Periodos.EsValido(x.PeriodoFin))
-            .WithMessage("El mes final no puede ser anterior al mes inicial.");
+        RuleFor(x => x.ValorContratacion).NotNull().WithMessage("Ingresa el valor.")
+            .GreaterThanOrEqualTo(1).WithMessage("El valor debe ser mayor que cero.")
+            .LessThan(1_000_000_000).WithMessage("El valor es demasiado alto.");
+        RuleFor(x => x.Tipo).Must(t => string.IsNullOrEmpty(t) || t is TiposFactura.Mensual or TiposFactura.Esporadica)
+            .WithMessage("El tipo de factura debe ser MENSUAL o ESPORADICA.");
+        When(x => !x.EsEsporadica, () =>
+        {
+            RuleFor(x => x.PeriodoInicio).PeriodoValido("mes inicial");
+            RuleFor(x => x.PeriodoFin).PeriodoValido("mes final");
+            RuleFor(x => x.PeriodoFin)
+                .Must((s, fin) => string.CompareOrdinal(fin, s.PeriodoInicio) >= 0)
+                .When(x => Periodos.EsValido(x.PeriodoInicio) && Periodos.EsValido(x.PeriodoFin))
+                .WithMessage("El mes final no puede ser anterior al mes inicial.");
+        });
+        When(x => x.EsEsporadica, () =>
+        {
+            RuleFor(x => x.FechaInicio).Must(f => DateOnly.TryParseExact(f, "yyyy-MM-dd", out _))
+                .WithMessage("Ingresa el primer día del servicio.");
+            RuleFor(x => x.FechaFin).Must(f => DateOnly.TryParseExact(f, "yyyy-MM-dd", out _))
+                .WithMessage("Ingresa el último día del servicio.");
+            RuleFor(x => x.FechaFin)
+                .Must((s, fin) => DiasEsporadica(s) is >= 1 and <= TiposFactura.DiasMaximosEsporadica)
+                .When(x => DateOnly.TryParseExact(x.FechaInicio, "yyyy-MM-dd", out _) && DateOnly.TryParseExact(x.FechaFin, "yyyy-MM-dd", out _))
+                .WithMessage($"El último día debe ser igual o posterior al primero y la contratación esporádica cubre máximo {TiposFactura.DiasMaximosEsporadica} días.");
+            RuleFor(x => x.Trayecto).Must(t => string.IsNullOrEmpty(t) || t is "RECOGIDA" or "ENTREGA")
+                .WithMessage("El trayecto debe ser RECOGIDA, ENTREGA o vacío (ambos).");
+        });
         RuleFor(x => x.Concepto).NotEmpty().WithMessage("Ingresa el concepto.")
             .MaximumLength(120).WithMessage("El concepto admite máximo 120 caracteres.");
         RuleFor(x => x.Estado).EstadoRegistroValido();
         RuleFor(x => x.Observaciones).MaximumLength(500).WithMessage("Las observaciones admiten máximo 500 caracteres.");
     }
+
+    private static int DiasEsporadica(SolicitudFactura s) =>
+        DateOnly.ParseExact(s.FechaFin!, "yyyy-MM-dd").DayNumber - DateOnly.ParseExact(s.FechaInicio!, "yyyy-MM-dd").DayNumber + 1;
 }
 
 /// <summary>
@@ -119,7 +154,10 @@ public class ServicioFacturas(IBaseDatos db, Configuracion.ParametrosEmpresa par
         f.Id, f.NumeroFactura, f.FechaEmision, f.IdAcudiente, f.IdEstudiante, f.NombreAcudiente, f.NombreEstudiante, f.ValorMensual,
         Periodos.Texto(f.PeriodoInicio), Periodos.Texto(f.PeriodoFin), f.Concepto, EstadoRegistro.Texto(f.Estado == EstadoFactura.Vigente),
         f.Observaciones ?? "", f.FechaCreacion, f.FechaActualizacion, Periodos.Texto(f.PeriodoRetiro), f.MotivoRetiro ?? "",
-        f.ValorMensual * ReglasCuotas.MesesCobrables(f).Count, f.IdCotizacion?.ToString() ?? "", numeroCotizacion);
+        f.ValorMensual * ReglasCuotas.MesesCobrables(f).Count, f.IdCotizacion?.ToString() ?? "", numeroCotizacion,
+        f.Esporadica ? TiposFactura.Esporadica : TiposFactura.Mensual, f.FechaServicioInicio?.ToString("yyyy-MM-dd") ?? "",
+        f.FechaServicioFin?.ToString("yyyy-MM-dd") ?? "", f.TrayectoServicio switch { Trayecto.Recogida => "RECOGIDA", Trayecto.Entrega => "ENTREGA", _ => "" },
+        f.Esporadica && f.PagoAnticipado);
 
     protected override async Task<IReadOnlyList<FacturaDto>> MapearAsync(IReadOnlyList<Factura> registros, bool detalle, CancellationToken ct)
     {
@@ -142,20 +180,31 @@ public class ServicioFacturas(IBaseDatos db, Configuracion.ParametrosEmpresa par
             throw new ErrorNegocio("El estudiante no está a cargo del acudiente elegido.", CodigoError.Validacion);
         }
 
-        var inicio = Periodos.Leer(s.PeriodoInicio!);
-        var fin = Periodos.Leer(s.PeriodoFin!);
+        var esporadica = s.EsEsporadica;
+        DateOnly? diaInicio = esporadica ? DateOnly.ParseExact(s.FechaInicio!, "yyyy-MM-dd") : null;
+        DateOnly? diaFin = esporadica ? DateOnly.ParseExact(s.FechaFin!, "yyyy-MM-dd") : null;
+        Trayecto? trayecto = esporadica ? s.Trayecto switch { "RECOGIDA" => Trayecto.Recogida, "ENTREGA" => Trayecto.Entrega, _ => null } : null;
+        // La esporádica es una sola cuota, en el mes en que empieza el servicio.
+        var inicio = esporadica ? Periodos.De(diaInicio!.Value) : Periodos.Leer(s.PeriodoInicio!);
+        var fin = esporadica ? inicio : Periodos.Leer(s.PeriodoFin!);
         var estado = Estado(s.Estado);
         if (estado == EstadoFactura.Vigente)
         {
             var idActual = nuevo ? (Guid?)null : f.Id;
-            var cruce = await Db.Facturas.AsNoTracking()
-                .Where(x => x.Id != idActual && x.Estado == EstadoFactura.Vigente && x.IdEstudiante == estudiante.Id
-                    && x.PeriodoInicio <= fin && inicio <= x.PeriodoFin)
-                .Select(x => x.NumeroFactura).FirstOrDefaultAsync(ct);
+            var otras = Db.Facturas.AsNoTracking()
+                .Where(x => x.Id != idActual && x.Estado == EstadoFactura.Vigente && x.IdEstudiante == estudiante.Id && x.Esporadica == esporadica);
+            // Mensual: no dos contratos en meses que se crucen. Esporádica: no dos en días y trayectos que se crucen (una
+            // esporádica sí puede convivir con un contrato mensual, p. ej. un trayecto extra un día de lluvia).
+            var cruce = esporadica
+                ? await otras.Where(x => x.FechaServicioInicio <= diaFin && diaInicio <= x.FechaServicioFin
+                        && (trayecto == null || x.TrayectoServicio == null || x.TrayectoServicio == trayecto))
+                    .Select(x => x.NumeroFactura).FirstOrDefaultAsync(ct)
+                : await otras.Where(x => x.PeriodoInicio <= fin && inicio <= x.PeriodoFin).Select(x => x.NumeroFactura).FirstOrDefaultAsync(ct);
             if (cruce is not null)
             {
-                throw new ErrorNegocio(
-                    $"{estudiante.NombreCompleto} ya tiene la factura vigente {cruce} en ese periodo. Anúlala o ajusta los meses.", CodigoError.Duplicado);
+                throw new ErrorNegocio(esporadica
+                    ? $"{estudiante.NombreCompleto} ya tiene la contratación esporádica {cruce} en esos días. Anúlala o ajusta las fechas."
+                    : $"{estudiante.NombreCompleto} ya tiene la factura vigente {cruce} en ese periodo. Anúlala o ajusta los meses.", CodigoError.Duplicado);
             }
         }
 
@@ -178,6 +227,12 @@ public class ServicioFacturas(IBaseDatos db, Configuracion.ParametrosEmpresa par
         f.ValorMensual = Math.Round(s.ValorContratacion!.Value, 2);
         f.PeriodoInicio = inicio;
         f.PeriodoFin = fin;
+        f.Esporadica = esporadica;
+        f.FechaServicioInicio = diaInicio;
+        f.FechaServicioFin = diaFin;
+        f.TrayectoServicio = trayecto;
+        f.PagoAnticipado = esporadica && s.PagoAnticipado;
+        f.FechaVencimiento = esporadica ? (f.PagoAnticipado ? diaInicio : diaFin) : null;
         f.Concepto = s.Concepto!.Trim();
         f.Estado = estado;
         f.Observaciones = Texto.Opcional(s.Observaciones);
@@ -200,7 +255,9 @@ public class ServicioFacturas(IBaseDatos db, Configuracion.ParametrosEmpresa par
         f.Detalle.AddRange(meses.Select(p => new FacturaDetalle
         {
             Periodo = p,
-            Descripcion = $"{f.Concepto} · {Periodos.Nombre(p, true)}",
+            Descripcion = f.Esporadica && f.FechaServicioInicio is { } i && f.FechaServicioFin is { } d
+                ? $"{f.Concepto} · {(i == d ? i.ToString("dd/MM/yyyy") : $"{i:dd/MM/yyyy} a {d:dd/MM/yyyy}")}"
+                : $"{f.Concepto} · {Periodos.Nombre(p, true)}",
             PrecioUnitario = f.ValorMensual,
             Total = f.ValorMensual,
         }));
@@ -215,7 +272,7 @@ public class ServicioFacturas(IBaseDatos db, Configuracion.ParametrosEmpresa par
         var hoy = Fechas.Hoy(reloj);
         return ReglasCuotas.Cuotas(f, pagos.GetValueOrDefault(f.Id) ?? []).Select(c =>
         {
-            var limite = Cobro.FechaLimite(c.Periodo, dia, predeterminado);
+            var limite = Cobro.FechaLimite(f, c.Periodo, dia, predeterminado);
             var estado = c.Pagada ? "PAGADA" : hoy > limite ? "VENCIDA" : c.Periodo <= Periodos.De(hoy) ? "PENDIENTE" : "PROGRAMADA";
             return new CuotaFacturaDto(Periodos.Texto(c.Periodo), c.Valor, c.Pagado, c.Saldo, limite, estado);
         }).ToList();
