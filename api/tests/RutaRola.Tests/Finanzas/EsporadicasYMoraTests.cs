@@ -84,6 +84,25 @@ public class EsporadicasYMoraTests(BaseDatosPrueba bd)
     }
 
     [Fact]
+    public async Task En_el_cronograma_el_esporadico_solo_cuenta_los_dias_que_contrato()
+    {
+        var e = await bd.EscenarioAsync(3);
+        var c = e.Admin.Cliente;
+        var primero = DatosOperacion.Hoy.AddDays(1);
+        while (!ServicioCronograma.EsHabil(primero)) primero = primero.AddDays(1);
+        var siguiente = primero.AddDays(1);
+        while (!ServicioCronograma.EsHabil(siguiente)) siguiente = siguiente.AddDays(1);
+        var desde = primero.DayNumber - DatosOperacion.Hoy.DayNumber;
+        // Valentina solo contrató el primer día hábil desde mañana.
+        await c.CrearAsync<FacturaDto>("facturas", Esporadica(e.Acudiente.Id, e.Estudiantes[1].Id, desde, desde));
+
+        async Task<int> EstudiantesDel(DateOnly d) =>
+            Assert.Single((await (await c.GetAsync($"/api/v1/cronograma/dia?fecha={d:yyyy-MM-dd}")).LeerAsync<DetalleDiaCronogramaDto>()).Rutas).Estudiantes;
+        Assert.Equal(3, await EstudiantesDel(primero));
+        Assert.Equal(2, await EstudiantesDel(siguiente));
+    }
+
+    [Fact]
     public async Task Con_el_parametro_el_estudiante_con_cuota_vencida_no_se_recoge_o_se_recoge_con_alerta()
     {
         var e = await bd.EscenarioAsync(2);

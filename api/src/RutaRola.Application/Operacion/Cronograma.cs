@@ -47,7 +47,7 @@ public record DetalleDiaCronogramaDto(
 /// recorridos realizados, los avisos de ausencia de los acudientes y la agenda (vencimientos de documentos y licencias,
 /// fechas límite de pago, fin de contratos y de asignaciones). Mismas reglas que <c>calcular-cronograma.ts</c>.
 /// </summary>
-public class ServicioCronograma(IBaseDatos db, ParametrosEmpresa parametros, TimeProvider reloj)
+public class ServicioCronograma(IBaseDatos db, ParametrosEmpresa parametros, ServicioHabilitacion habilitacion, TimeProvider reloj)
 {
     public const int DiasMaximos = 400;
 
@@ -77,13 +77,17 @@ public class ServicioCronograma(IBaseDatos db, ParametrosEmpresa parametros, Tim
         var avisos = datos.Avisos.Where(a => a.Fecha == d).ToList();
         var rutaDeEstudiante = datos.Rutas.SelectMany(r => r.Estudiantes.Where(e => e.Activo).Select(e => (e.IdEstudiante, r))).ToLookup(x => x.IdEstudiante, x => x.r);
         var conViaje = viajes.Select(v => v.IdRuta).ToHashSet();
+        // El estudiante esporádico solo cuenta los días (y trayectos) que contrató.
+        var condiciones = (await habilitacion.CondicionesAsync(d, null, ct)).Estudiantes.ToDictionary(c => c.EstudianteId);
+        bool Viaja(Guid id) => !condiciones.TryGetValue(id, out var c)
+            || ReglasHabilitacion.Viaja(c, d, Trayecto.Recogida) || ReglasHabilitacion.Viaja(c, d, Trayecto.Entrega);
 
         var rutas = RutasDelDia(datos, d).Concat(datos.Rutas.Where(r => conViaje.Contains(r.Id))).DistinctBy(r => r.Id)
             .OrderBy(r => r.Jornada, StringComparer.Ordinal).ThenBy(r => r.Codigo, StringComparer.Ordinal)
             .Select(r =>
             {
                 var asignacion = ReglasAsignacion.Vigente(datos.Asignaciones, r.Id, d);
-                var estudiantes = r.Estudiantes.Where(e => e.Activo).Select(e => e.IdEstudiante).ToHashSet();
+                var estudiantes = r.Estudiantes.Where(e => e.Activo && Viaja(e.IdEstudiante)).Select(e => e.IdEstudiante).ToHashSet();
                 var trayectos = new[] { Trayecto.Recogida, Trayecto.Entrega }.Select(t =>
                 {
                     var v = viajes.FirstOrDefault(x => x.IdRuta == r.Id && x.Trayecto == t);
