@@ -62,6 +62,11 @@ public class ServicioTablero(IBaseDatos db, ServicioReportes reportes, Parametro
         // Las que cubren hoy (puede haber varias por ruta en fechas u horarios distintos).
         var asignaciones = await db.AsignacionesRuta.AsNoTracking()
             .Where(a => a.Activo && a.FechaInicio <= hoy && (a.FechaFin == null || a.FechaFin >= hoy)).ToListAsync(ct);
+        // Rutas cuya última asignación activa ya venció (sin ninguna vigente ni programada más adelante).
+        var conVencida = (await db.AsignacionesRuta.AsNoTracking().Where(a => a.Activo).Select(a => new { a.IdRuta, a.FechaFin }).ToListAsync(ct))
+            .GroupBy(a => a.IdRuta)
+            .Where(g => g.All(a => a.FechaFin != null && a.FechaFin < hoy))
+            .Select(g => g.Key).ToHashSet();
         var vehiculos = await db.Vehiculos.AsNoTracking().Include(v => v.Documentos).Where(v => v.Activo).ToListAsync(ct);
         var capacidades = await db.Vehiculos.AsNoTracking().ToDictionaryAsync(v => v.Id, v => v.Capacidad, ct);
         var conductores = await db.Empleados.AsNoTracking().Where(e => e.Activo && e.TipoEmpleado == TipoEmpleado.Conductor).ToListAsync(ct);
@@ -96,6 +101,7 @@ public class ServicioTablero(IBaseDatos db, ServicioReportes reportes, Parametro
         var conVehiculo = ocupacion.Where(r => r.Capacidad is > 0).ToList();
         var cupos = conVehiculo.Sum(r => r.Capacidad!.Value);
         var rutasSinAsignacion = rutas.Count(r => asignaciones.All(a => a.IdRuta != r.Id));
+        var rutasVencidas = rutas.Count(r => asignaciones.All(a => a.IdRuta != r.Id) && conVencida.Contains(r.Id));
 
         // Vencimientos
         var diasAlerta = await parametros.DiasAlertaVencimientoAsync(ct);
@@ -124,8 +130,10 @@ public class ServicioTablero(IBaseDatos db, ServicioReportes reportes, Parametro
                 $"En los últimos {DiasAgenda} días; revisa los datos de contacto", enviosFallidos, "/finanzas/programacion-facturacion"),
             new("sin-ruta", NivelNotificacion.Advertencia, "fa-solid fa-user-graduate", "Estudiantes activos sin ruta",
                 "Agrégalos a una ruta de su colegio y jornada", sinRuta, "/operacion/rutas"),
+            new("asignaciones-vencidas", NivelNotificacion.Advertencia, "fa-solid fa-calendar-xmark", "Rutas con la asignación vencida",
+                "Terminó la fecha de fin; amplíala o crea una nueva", rutasVencidas, "/operacion/asignaciones"),
             new("rutas-sin-asignacion", NivelNotificacion.Advertencia, "fa-solid fa-route", "Rutas sin vehículo ni conductor",
-                "Crea su asignación en Operación", rutasSinAsignacion, "/operacion/asignaciones"),
+                "Crea su asignación en Operación", rutasSinAsignacion - rutasVencidas, "/operacion/asignaciones"),
             new("vehiculos-por-vencer", NivelNotificacion.Advertencia, "fa-solid fa-file-shield", "Vehículos con documentos por vencer",
                 "SOAT, técnico-mecánica, tarjeta de operación o pólizas en los próximos 30 días", vehiculosPorVencer, "/operacion/vehiculos"),
             new("licencias-por-vencer", NivelNotificacion.Advertencia, "fa-solid fa-id-card", "Licencias por vencer",

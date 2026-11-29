@@ -98,4 +98,20 @@ public class ReportesTableroTests(BaseDatosPrueba bd)
         var soat = Assert.Single(t.Agenda);
         Assert.Equal(("DOCUMENTO", "Vence SOAT", DatosOperacion.Hoy.AddDays(10)), (soat.Tipo, soat.Titulo, soat.Fecha));
     }
+
+    [Fact]
+    public async Task El_tablero_separa_las_rutas_con_la_asignacion_vencida()
+    {
+        var e = await bd.EscenarioAsync(estudiantes: 1);
+        var c = e.Admin.Cliente;
+        var a = e.Asignacion;
+        var vencida = DatosOperacion.Asignacion(a.RutaId, a.VehiculoId, a.ConductorId, null,
+            DatosOperacion.Hoy.AddDays(-20).ToString("yyyy-MM-dd"), DatosOperacion.Hoy.AddDays(-1).ToString("yyyy-MM-dd"));
+        (await c.PutAsJsonAsync($"/api/v1/asignaciones/{a.Id}", vencida, ClienteApi.Json)).EnsureSuccessStatusCode();
+
+        var t = await (await c.GetAsync("/api/v1/tablero")).LeerAsync<TableroDto>();
+        Assert.Equal(1, t.Operacion.RutasSinAsignacion);
+        Assert.Contains(t.Pendientes, p => p.Id == "asignaciones-vencidas" && p.Cantidad == 1);
+        Assert.DoesNotContain(t.Pendientes, p => p.Id == "rutas-sin-asignacion");
+    }
 }
