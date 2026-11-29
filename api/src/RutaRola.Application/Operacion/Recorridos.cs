@@ -45,7 +45,8 @@ public record CompaneroDto(string Nombre, string Telefono, TipoEmpleado Rol, str
 public record RutaAsignadaDto(
     Guid AsignacionId, Guid RutaId, string Ruta, string Jornada, string Sector, string Colegio, string DireccionColegio,
     string Vehiculo, TipoEmpleado Rol, CompaneroDto? Companero, int Estudiantes, IReadOnlyList<ResumenRecorridoDto> Recorridos,
-    int AvisosAusencia = 0, string Horario = "", IReadOnlyList<ColegioRecorridoDto>? Colegios = null);
+    int AvisosAusencia = 0, string Horario = "", IReadOnlyList<ColegioRecorridoDto>? Colegios = null,
+    IReadOnlyList<Trayecto>? Trayectos = null, string Descripcion = "");
 
 public record SolicitudIniciarRecorrido(Guid? AsignacionId, Trayecto? Trayecto);
 
@@ -162,13 +163,15 @@ public class ServicioRecorridos(
                 var otro = rol == TipoEmpleado.Conductor ? a.Monitora : a.Conductor;
                 var colegios = ColegiosDe(a.Ruta);
                 return new RutaAsignadaDto(
-                    a.Id, a.IdRuta, ServicioRutas.Etiquetar(a.Ruta), a.Ruta.Jornada, a.Ruta.Sector ?? "", NombresColegios(colegios),
+                    a.Id, a.IdRuta, ServicioRutas.Etiquetar(a.Ruta), ReglasRuta.Jornada(a.Ruta), a.Ruta.Sector ?? "", NombresColegios(colegios),
                     colegios.Count == 1 ? colegios[0].Direccion : "", a.Vehiculo.Placa, rol,
                     otro is null ? null : new CompaneroDto(otro.NombreCompleto, otro.Telefono, otro.TipoEmpleado, otro.Foto ?? ""),
                     a.Ruta.Estudiantes.Count(e => Viaja(e.IdEstudiante)),
                     recorridos.Where(v => v.IdAsignacion == a.Id).OrderBy(v => v.Trayecto).Select(Resumir).ToList(),
                     a.Ruta.Estudiantes.Count(e => conAviso.Contains(e.IdEstudiante)),
-                    ReglasAsignacion.Horario(a.HoraInicio, a.HoraFin), colegios);
+                    ReglasAsignacion.Horario(a.HoraInicio, a.HoraFin) is { Length: > 0 } horario ? horario
+                        : a.Ruta.HoraDesde is { } d && a.Ruta.HoraHasta is { } h ? ReglasAsignacion.Horario(d, h) : "",
+                    colegios, ReglasRuta.Trayectos(ReglasRuta.DeAsignacion(a)), ReglasRuta.Descripcion(a.Ruta));
             })
             // Turnos con horario en orden de hora; luego por jornada y ruta.
             .OrderBy(r => r.Horario.Length == 0 ? "99" : r.Horario, StringComparer.Ordinal)
@@ -193,6 +196,11 @@ public class ServicioRecorridos(
                 && (a.FechaFin == null || a.FechaFin >= hoy) && (a.IdConductor == empleado || a.IdMonitora == empleado), ct)
             ?? throw new ErrorNegocio("Esta ruta no está asignada a ti para hoy. Consulta con el administrador.", CodigoError.Validacion);
         var ruta = ServicioRutas.Etiquetar(asignacion.Ruta);
+        if (!ReglasRuta.Cubre(ReglasRuta.DeAsignacion(asignacion), trayecto))
+        {
+            throw new ErrorNegocio(
+                $"Tu asignación en {ruta} es solo de {(trayecto == Trayecto.Recogida ? "entrega" : "recogida")}.", CodigoError.Validacion);
+        }
 
         if (await BuscarDeHoyAsync(asignacion.Id, hoy, trayecto, ct) is { } existente)
         {
@@ -227,18 +235,20 @@ public class ServicioRecorridos(
                 $"Hoy ningún estudiante de {ruta} viaja en este trayecto (contrataciones esporádicas de otros días o inhabilitados por falta de pago).",
                 CodigoError.Validacion);
         }
-        if (trayecto == Trayecto.Entrega)
+        if (trayecto == Trayecto.Entrega && asignacion.Ruta.Trayecto is null)
         {
-            enRuta.Reverse(); // La entrega recorre la ruta al revés.
+            enRuta.Reverse(); // La entrega de una ruta de ida y regreso la recorre al revés (una ruta de entrega ya está en su orden).
         }
 
-        // Quien en la recogida de hoy quedó como "No asiste hoy" no está en el colegio: la entrega lo trae como ausente
-        // (se puede deshacer si sí llegó).
+        // Quien en la recogida de hoy (de esta u otra ruta) quedó como "No asiste hoy" no está en el colegio: la entrega
+        // lo trae como ausente (se puede deshacer si sí llegó).
+        var idsEnRuta = enRuta.Select(e => e.Id).ToList();
         var noAsisten = trayecto == Trayecto.Entrega
             ? (await db.ViajesRuta.AsNoTracking()
-                .Where(v => v.IdAsignacion == asignacion.Id && v.FechaViaje == hoy && v.Trayecto == Trayecto.Recogida)
+                .Where(v => v.FechaViaje == hoy && v.Trayecto == Trayecto.Recogida)
                 .SelectMany(v => v.Paradas)
-                .Where(p => p.Estado == EstadoParada.Ausente && p.MotivoAusencia == Domain.Enums.MotivoAusencia.NoAsiste)
+                .Where(p => idsEnRuta.Contains(p.IdEstudiante) && p.Estado == EstadoParada.Ausente
+                    && p.MotivoAusencia == Domain.Enums.MotivoAusencia.NoAsiste)
                 .Select(p => p.IdEstudiante).ToListAsync(ct)).ToHashSet()
             : [];
 
@@ -256,7 +266,7 @@ public class ServicioRecorridos(
             Estado = EstadoViaje.EnCurso,
             IdIniciadoPor = empleado,
             NombreRuta = ruta,
-            Jornada = asignacion.Ruta.Jornada,
+            Jornada = ReglasRuta.Jornada(asignacion.Ruta),
             NombreColegio = Recortar(NombresColegios(colegiosRuta), 150),
             DireccionColegio = colegiosRuta.Count > 0 ? colegiosRuta[0].Direccion : null,
             DescripcionVehiculo = asignacion.Vehiculo.Placa,
@@ -433,6 +443,8 @@ public class ServicioRecorridos(
             return;
         }
         var posicion = orden.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i);
+        // Solo la entrega de una ruta de ida y regreso va al revés del orden de la ruta.
+        var idaYRegreso = await db.Rutas.Where(r => r.Id == idRuta).Select(r => r.Trayecto == null).FirstOrDefaultAsync(ct);
         var nombre = contexto.IdUsuario is { } idUsuario
             ? await db.Usuarios.Where(u => u.Id == idUsuario).Select(u => u.Nombre).FirstOrDefaultAsync(ct)
             : null;
@@ -444,7 +456,7 @@ public class ServicioRecorridos(
             var faltan = enOrden.Where(p => PorVisitar(p, viaje.Trayecto)).ToList();
             // Los que ya no están en la ruta conservan su lugar relativo al final.
             int Clave(ParadaViaje p) => posicion.TryGetValue(p.IdEstudiante, out var i)
-                ? (viaje.Trayecto == Trayecto.Entrega ? orden.Count - i : i)
+                ? (viaje.Trayecto == Trayecto.Entrega && idaYRegreso ? orden.Count - i : i)
                 : int.MaxValue;
             var nuevos = faltan.OrderBy(Clave).ToList();
             if (nuevos.SequenceEqual(faltan))

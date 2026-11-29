@@ -2,17 +2,78 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using RutaRola.Application.Comun;
 using RutaRola.Application.Finanzas;
+using RutaRola.Domain.Enums;
 using RutaRola.Domain.Operacion;
 
 namespace RutaRola.Application.Operacion;
 
 /// <summary>
+/// Trayecto y franja de las rutas (las mismas reglas de <c>ruta.ts</c> del frontend). Una ruta de ida y regreso
+/// (<c>AMBOS</c>) es de UNA jornada y la entrega la recorre al revés. Una ruta por horario es de recogida (casa → colegio)
+/// o de entrega (colegio → casa) y lleva estudiantes de cualquier jornada cuyo curso ENTRA (recogida) o SALE (entrega)
+/// del colegio dentro de su franja (ambas horas incluidas); su orden es el de ese trayecto. Un estudiante no puede estar en
+/// dos rutas activas que hagan el mismo trayecto.
+/// </summary>
+public static class ReglasRuta
+{
+    public const string Ambos = "AMBOS";
+
+    /// <summary><c>AMBOS</c>/<c>""</c>/null → null; <c>RECOGIDA</c>/<c>ENTREGA</c> → el trayecto.</summary>
+    public static Trayecto? Leer(string? texto) => texto?.Trim().ToUpperInvariant() switch
+    {
+        "RECOGIDA" => Trayecto.Recogida,
+        "ENTREGA" => Trayecto.Entrega,
+        _ => null,
+    };
+
+    public static string Texto(Trayecto? t) => t switch { Trayecto.Recogida => "RECOGIDA", Trayecto.Entrega => "ENTREGA", _ => Ambos };
+
+    public static bool EsValido(string? texto) => string.IsNullOrWhiteSpace(texto) || texto.Trim().ToUpperInvariant() is Ambos or "RECOGIDA" or "ENTREGA";
+
+    /// <summary>¿Hace ese trayecto? (null = los dos).</summary>
+    public static bool Cubre(Trayecto? t, Trayecto trayecto) => t is null || t == trayecto;
+
+    /// <summary>¿Comparten algún trayecto?</summary>
+    public static bool SeCruzan(Trayecto? a, Trayecto? b) => a is null || b is null || a == b;
+
+    public static IReadOnlyList<Trayecto> Trayectos(Trayecto? t) => t is { } uno ? [uno] : [Trayecto.Recogida, Trayecto.Entrega];
+
+    /// <summary>Trayecto que hace la asignación: el de la ruta (si es por horario) o el que se eligió.</summary>
+    public static Trayecto? DeAsignacion(AsignacionRuta a) => a.Ruta.Trayecto ?? a.Trayecto;
+
+    /// <summary>Hora que cuenta del curso: la de entrada para la recogida, la de salida para la entrega.</summary>
+    public static TimeOnly HoraCurso(ColegioCurso c, Trayecto t) => t == Trayecto.Recogida ? c.HoraEntrada : c.HoraSalida;
+
+    public static bool CursoEnFranja(ColegioCurso c, Trayecto t, TimeOnly desde, TimeOnly hasta, string? jornada) =>
+        c.Activo && (string.IsNullOrEmpty(jornada) || c.Jornada == jornada) && HoraCurso(c, t) >= desde && HoraCurso(c, t) <= hasta;
+
+    /// <summary><c>Recogida 06:00–07:00</c> / <c>Entrega 14:30–15:30 · Única</c> / <c>Jornada Mañana</c>.</summary>
+    public static string Descripcion(Ruta r)
+    {
+        if (r.Trayecto is not { } t)
+        {
+            return $"Jornada {r.Jornada}";
+        }
+        var franja = r.HoraDesde is { } d && r.HoraHasta is { } h ? $" {d:HH\\:mm}–{h:HH\\:mm}" : "";
+        return $"{(t == Trayecto.Recogida ? "Recogida" : "Entrega")}{franja}{(r.Jornada.Length > 0 ? $" · {r.Jornada}" : "")}";
+    }
+
+    /// <summary>Jornada para los recorridos e informes: la de la ruta o "Varias" (ruta por horario sin filtro).</summary>
+    public static string Jornada(Ruta r) => r.Jornada.Length > 0 ? r.Jornada : "Varias";
+
+    public static TimeOnly? LeerHora(string? texto) =>
+        TimeOnly.TryParseExact(texto?.Trim(), "HH:mm", out var h) ? h : null;
+}
+
+/// <summary>
 /// <c>colegioIds</c>: los colegios que atiende (todos de la jornada), en orden; <c>colegioId</c> = el primero (lo leen
 /// las versiones anteriores de la app). <c>estudianteIds</c> en el orden de recogida (la entrega lo recorre al revés).
 /// </summary>
+/// <c>trayecto</c> AMBOS (ida y regreso, por jornada) | RECOGIDA | ENTREGA (por horario, con <c>horaDesde</c>/<c>horaHasta</c>).
 public record RutaDto(
     Guid Id, string Codigo, string Nombre, Guid ColegioId, IReadOnlyList<Guid> ColegioIds, string Jornada, string Sector,
-    IReadOnlyList<Guid> EstudianteIds, string Estado, string Observaciones, DateTime FechaCreacion, DateTime? FechaActualizacion);
+    IReadOnlyList<Guid> EstudianteIds, string Estado, string Observaciones, DateTime FechaCreacion, DateTime? FechaActualizacion,
+    string Trayecto = ReglasRuta.Ambos, string HoraDesde = "", string HoraHasta = "");
 
 /// <summary>
 /// <c>codigo</c> lo genera el servidor al crear (<c>R-01</c>, <c>R-02</c>…) y no cambia: el que llegue se ignora.
@@ -20,8 +81,12 @@ public record RutaDto(
 /// </summary>
 public record SolicitudRuta(
     string? Codigo, string? Nombre, Guid? ColegioId, string? Jornada, string? Sector, IReadOnlyList<Guid>? EstudianteIds,
-    string? Estado, string? Observaciones, IReadOnlyList<Guid>? ColegioIds = null)
+    string? Estado, string? Observaciones, IReadOnlyList<Guid>? ColegioIds = null,
+    string? Trayecto = null, string? HoraDesde = null, string? HoraHasta = null)
 {
+    /// <summary>Null = ida y regreso.</summary>
+    public Domain.Enums.Trayecto? TrayectoRuta => ReglasRuta.Leer(Trayecto);
+
     /// <summary>Los colegios pedidos: <c>colegioIds</c> o, si no llega, <c>colegioId</c>.</summary>
     public IReadOnlyList<Guid> Colegios => ColegioIds is { Count: > 0 } ids ? ids : ColegioId is { } id && id != Guid.Empty ? [id] : [];
 }
@@ -39,8 +104,17 @@ public class ValidadorSolicitudRuta : AbstractValidator<SolicitudRuta>
             .Must(ids => ids.Distinct().Count() == ids.Count).WithMessage("Un colegio aparece dos veces en la ruta.")
             .Must(ids => ids.Count <= 20).WithMessage("Una ruta admite máximo 20 colegios.")
             .OverridePropertyName("colegioIds");
-        RuleFor(x => x.Jornada).NotEmpty().WithMessage("Selecciona la jornada.")
-            .Must(j => j is null || Catalogos.Jornadas.Contains(j)).WithMessage("La jornada no es válida.");
+        RuleFor(x => x.Trayecto).Must(ReglasRuta.EsValido).WithMessage("El trayecto debe ser AMBOS, RECOGIDA o ENTREGA.");
+        RuleFor(x => x.Jornada).NotEmpty().When(x => x.TrayectoRuta is null).WithMessage("Selecciona la jornada.");
+        RuleFor(x => x.Jornada).Must(j => string.IsNullOrWhiteSpace(j) || Catalogos.Jornadas.Contains(j.Trim()))
+            .WithMessage("La jornada no es válida.");
+        RuleFor(x => x.HoraDesde).Must(h => ReglasRuta.LeerHora(h) is not null).When(x => x.TrayectoRuta is not null)
+            .WithMessage("Indica desde qué hora (HH:mm) entran o salen los estudiantes de la ruta.");
+        RuleFor(x => x.HoraHasta).Must(h => ReglasRuta.LeerHora(h) is not null).When(x => x.TrayectoRuta is not null)
+            .WithMessage("Indica hasta qué hora (HH:mm) entran o salen los estudiantes de la ruta.");
+        RuleFor(x => x.HoraHasta).Must((x, h) => ReglasRuta.LeerHora(h) >= ReglasRuta.LeerHora(x.HoraDesde))
+            .When(x => x.TrayectoRuta is not null && ReglasRuta.LeerHora(x.HoraDesde) is not null && ReglasRuta.LeerHora(x.HoraHasta) is not null)
+            .WithMessage("La hora final de la franja no puede ser anterior a la inicial.");
         RuleFor(x => x.Sector).NotEmpty().WithMessage("Ingresa los barrios o sectores de la ruta.")
             .MaximumLength(200).WithMessage("El sector admite máximo 200 caracteres.");
         RuleFor(x => x.EstudianteIds).Must(ids => ids is null || ids.Distinct().Count() == ids.Count)
@@ -85,7 +159,8 @@ public class ServicioRutas(IBaseDatos db, ServicioRecorridos recorridos, Finanza
         }
         if (Texto.Opcional(f.Jornada) is { } jornada)
         {
-            consulta = consulta.Where(r => r.Jornada == jornada);
+            // Las rutas por horario sin jornada llevan cualquiera.
+            consulta = consulta.Where(r => r.Jornada == jornada || (r.Trayecto != null && r.Jornada == ""));
         }
         if (Texto.Opcional(f.Estado) is { } estado)
         {
@@ -114,8 +189,11 @@ public class ServicioRutas(IBaseDatos db, ServicioRecorridos recorridos, Finanza
             return new RutaDto(
             r.Id, r.Codigo, r.Nombre, colegios.FirstOrDefault(), colegios, r.Jornada, r.Sector ?? "",
             r.Estudiantes.OrderBy(e => e.OrdenRecogida).Select(e => e.IdEstudiante).ToList(),
-            EstadoRegistro.Texto(r.Activo), r.Observaciones ?? "", r.FechaCreacion, r.FechaActualizacion);
+            EstadoRegistro.Texto(r.Activo), r.Observaciones ?? "", r.FechaCreacion, r.FechaActualizacion,
+            ReglasRuta.Texto(r.Trayecto), Hora(r.HoraDesde), Hora(r.HoraHasta));
         }).ToList());
+
+    private static string Hora(TimeOnly? h) => h is { } v ? v.ToString("HH:mm") : "";
 
     /// <summary>Ids de los colegios de la ruta en su orden.</summary>
     public static IReadOnlyList<Guid> ColegiosEnOrden(Ruta r) => r.Colegios.OrderBy(c => c.Orden).Select(c => c.IdColegio).ToList();
@@ -123,26 +201,38 @@ public class ServicioRutas(IBaseDatos db, ServicioRecorridos recorridos, Finanza
     protected override async Task AplicarAsync(Ruta r, SolicitudRuta s, bool nuevo, CancellationToken ct)
     {
         var idActual = nuevo ? (Guid?)null : r.Id;
-        var jornada = s.Jornada!.Trim();
+        var trayecto = s.TrayectoRuta;
+        var jornada = s.Jornada?.Trim() ?? "";
+        var desde = trayecto is null ? null : ReglasRuta.LeerHora(s.HoraDesde);
+        var hasta = trayecto is null ? null : ReglasRuta.LeerHora(s.HoraHasta);
         var idsColegio = s.Colegios;
         var colegios = await Db.Colegios.Include(c => c.Cursos).Where(c => idsColegio.Contains(c.Id)).ToListAsync(ct);
         if (colegios.Count != idsColegio.Count)
         {
             throw ErrorNegocio.NoEncontrado("El colegio");
         }
-        // Un colegio que se agrega debe tener cursos en la jornada de la ruta (los que ya estaban se conservan).
-        var sinJornada = colegios
-            .Where(c => r.Colegios.All(x => x.IdColegio != c.Id) && !c.Cursos.Any(x => x.Activo && x.Jornada == jornada))
+        // Las reglas por jornada o por franja se exigen a lo que se agrega; lo que ya estaba se conserva si la ruta no
+        // cambió de tipo ni de franja.
+        var mismoCriterio = !nuevo && r.Trayecto == trayecto && r.HoraDesde == desde && r.HoraHasta == hasta
+            && (trayecto is null ? r.Jornada == jornada : r.Jornada == jornada || jornada == "");
+        bool EnCriterio(ColegioCurso c) => trayecto is { } t
+            ? ReglasRuta.CursoEnFranja(c, t, desde!.Value, hasta!.Value, jornada)
+            : c.Activo && c.Jornada == jornada;
+        var textoCriterio = trayecto is { } tt
+            ? $"que {(tt == Trayecto.Recogida ? "entren" : "salgan")} entre {desde:HH\\:mm} y {hasta:HH\\:mm}{(jornada.Length > 0 ? $" en la jornada {jornada}" : "")}"
+            : $"en la jornada {jornada}";
+        var sinCursos = colegios
+            .Where(c => !(mismoCriterio && r.Colegios.Any(x => x.IdColegio == c.Id)) && !c.Cursos.Any(EnCriterio))
             .Select(c => c.RazonSocial).ToList();
-        if (sinJornada.Count > 0)
+        if (sinCursos.Count > 0)
         {
             throw new ErrorNegocio(
-                $"{string.Join(", ", sinJornada)} no {(sinJornada.Count == 1 ? "tiene" : "tienen")} cursos activos en la jornada {jornada}.",
+                $"{string.Join(", ", sinCursos)} no {(sinCursos.Count == 1 ? "tiene" : "tienen")} cursos activos {textoCriterio}.",
                 CodigoError.Validacion);
         }
         var ids = s.EstudianteIds ?? [];
         var estudiantes = await Db.Estudiantes.Where(e => ids.Contains(e.Id))
-            .Select(e => new { e.Id, e.IdColegio, e.Jornada, e.PrimerNombre, e.PrimerApellido }).ToListAsync(ct);
+            .Select(e => new { e.Id, e.IdColegio, e.Jornada, e.Grado, e.PrimerNombre, e.PrimerApellido }).ToListAsync(ct);
         if (estudiantes.Count != ids.Count)
         {
             throw new ErrorNegocio("Uno o más estudiantes no existen o fueron eliminados.", CodigoError.NoEncontrado);
@@ -157,14 +247,20 @@ public class ServicioRutas(IBaseDatos db, ServicioRecorridos recorridos, Finanza
                 CodigoError.Validacion);
         }
 
-        // Solo estudiantes de la jornada de la ruta (los que ya iban en ella se conservan).
-        var otraJornada = estudiantes
-            .Where(e => e.Jornada != jornada && r.Estudiantes.All(x => x.IdEstudiante != e.Id))
+        // Solo estudiantes de la jornada de la ruta, o cuyo curso entra/sale en su franja (los que ya iban se conservan).
+        var fuera = estudiantes
+            .Where(e => !(mismoCriterio && r.Estudiantes.Any(x => x.IdEstudiante == e.Id)))
+            .Where(e => trayecto is null
+                ? e.Jornada != jornada
+                : !colegios.First(c => c.Id == e.IdColegio).Cursos.Any(c => c.Grado == e.Grado && c.Jornada == e.Jornada && EnCriterio(c)))
             .Select(e => $"{e.PrimerNombre} {e.PrimerApellido} ({e.Jornada})").ToList();
-        if (otraJornada.Count > 0)
+        if (fuera.Count > 0)
         {
             throw new ErrorNegocio(
-                $"La ruta es de la jornada {jornada} y estos estudiantes son de otra: {string.Join(", ", otraJornada)}.",
+                trayecto is null
+                    ? $"La ruta es de la jornada {jornada} y estos estudiantes son de otra: {string.Join(", ", fuera)}."
+                    : $"Estos estudiantes no {(trayecto == Trayecto.Recogida ? "entran al" : "salen del")} colegio entre {desde:HH\\:mm} y {hasta:HH\\:mm}" +
+                      $"{(jornada.Length > 0 ? $" en la jornada {jornada}" : "")}: {string.Join(", ", fuera)}.",
                 CodigoError.Validacion);
         }
 
@@ -186,14 +282,16 @@ public class ServicioRutas(IBaseDatos db, ServicioRecorridos recorridos, Finanza
         var activa = EstadoRegistro.EsActivo(s.Estado);
         if (activa && ids.Count > 0)
         {
-            // Un estudiante no puede estar en dos rutas activas de la misma jornada.
+            // Un estudiante no puede estar en dos rutas activas que hagan el mismo trayecto.
             var choque = await Db.Rutas
-                .Where(x => x.Id != idActual && x.Activo && x.Jornada == jornada && x.Estudiantes.Any(e => ids.Contains(e.IdEstudiante)))
+                .Where(x => x.Id != idActual && x.Activo && (trayecto == null || x.Trayecto == null || x.Trayecto == trayecto)
+                    && x.Estudiantes.Any(e => ids.Contains(e.IdEstudiante)))
                 .FirstOrDefaultAsync(ct);
             if (choque is not null)
             {
                 throw new ErrorNegocio(
-                    $"Uno o más estudiantes ya están en la ruta {Etiquetar(choque)} (jornada {choque.Jornada}). Quítalos de esa ruta primero.",
+                    $"Uno o más estudiantes ya están en la ruta {Etiquetar(choque)} ({ReglasRuta.Descripcion(choque)}), que hace el mismo trayecto. " +
+                    "Quítalos de esa ruta primero.",
                     CodigoError.Validacion);
             }
         }
@@ -204,6 +302,9 @@ public class ServicioRutas(IBaseDatos db, ServicioRecorridos recorridos, Finanza
         }
         r.Nombre = s.Nombre!.Trim();
         r.Jornada = jornada;
+        r.Trayecto = trayecto;
+        r.HoraDesde = desde;
+        r.HoraHasta = hasta;
         r.Sector = s.Sector!.Trim();
         r.Activo = activa;
         r.Observaciones = Texto.Opcional(s.Observaciones);

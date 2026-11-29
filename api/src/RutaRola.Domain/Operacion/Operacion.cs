@@ -136,7 +136,15 @@ public class Ruta : EntidadEmpresa
 {
     public string Codigo { get; set; } = "";
     public string Nombre { get; set; } = "";
+    /// <summary>
+    /// Ida y regreso (<see cref="Trayecto"/> null): la jornada de sus estudiantes. Por horario: filtro opcional ("" = todas).
+    /// </summary>
     public string Jornada { get; set; } = "";
+    /// <summary>Null = ida y regreso (por jornada); Recogida o Entrega = ruta por horario (varias jornadas).</summary>
+    public Trayecto? Trayecto { get; set; }
+    /// <summary>Franja de la ruta por horario: entran (recogida) o salen (entrega) del colegio entre estas horas.</summary>
+    public TimeOnly? HoraDesde { get; set; }
+    public TimeOnly? HoraHasta { get; set; }
     public string? Sector { get; set; }
     public string? Observaciones { get; set; }
     public bool Activo { get; set; } = true;
@@ -186,6 +194,8 @@ public class AsignacionRuta : EntidadEmpresa
     public DateOnly FechaInicio { get; set; }
     /// <summary>Null = indefinida.</summary>
     public DateOnly? FechaFin { get; set; }
+    /// <summary>Null = ambos trayectos; Recogida o Entrega = solo ese (otro personal puede hacer el otro).</summary>
+    public Trayecto? Trayecto { get; set; }
     /// <summary>Horario del turno (ambas o ninguna); null = toda la jornada de la ruta.</summary>
     public TimeOnly? HoraInicio { get; set; }
     public TimeOnly? HoraFin { get; set; }

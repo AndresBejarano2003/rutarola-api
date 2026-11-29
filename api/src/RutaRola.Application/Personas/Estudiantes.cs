@@ -19,7 +19,7 @@ public record SolicitudEstudiante(
 /// <summary><c>acudienteId</c> encuentra a los estudiantes de ese acudiente (principal o no).</summary>
 public record FiltrosEstudiante(
     string? Texto = null, Guid? AcudienteId = null, Guid? ColegioId = null, string? Grado = null, string? Estado = null,
-    string? Jornada = null);
+    string? Jornada = null, string? Trayecto = null, string? HoraDesde = null, string? HoraHasta = null);
 
 public class ValidadorSolicitudEstudiante : AbstractValidator<SolicitudEstudiante>
 {
@@ -68,6 +68,16 @@ public class ServicioEstudiantes(IBaseDatos db, Suscripciones.ServicioSuscripcio
         if (Texto.Opcional(f.Jornada) is { } jornada)
         {
             consulta = consulta.Where(e => e.Jornada == jornada);
+        }
+        // Para armar una ruta por horario: su curso entra (RECOGIDA) o sale (ENTREGA) del colegio en la franja.
+        if (Operacion.ReglasRuta.Leer(f.Trayecto) is { } trayecto
+            && Operacion.ReglasRuta.LeerHora(f.HoraDesde) is { } desde && Operacion.ReglasRuta.LeerHora(f.HoraHasta) is { } hasta)
+        {
+            consulta = trayecto == Domain.Enums.Trayecto.Recogida
+                ? consulta.Where(e => e.Colegio.Cursos.Any(c => c.Activo && c.Grado == e.Grado && c.Jornada == e.Jornada
+                    && c.HoraEntrada >= desde && c.HoraEntrada <= hasta))
+                : consulta.Where(e => e.Colegio.Cursos.Any(c => c.Activo && c.Grado == e.Grado && c.Jornada == e.Jornada
+                    && c.HoraSalida >= desde && c.HoraSalida <= hasta));
         }
         if (Texto.Opcional(f.Estado) is { } estado)
         {

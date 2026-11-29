@@ -36,7 +36,7 @@ public record RecorridoHoyDto(
 
 public record TransporteEstudianteDto(
     string Ruta, string Jornada, string Sector, string Vehiculo, string Conductor, string TelefonoConductor, string Monitora, string TelefonoMonitora,
-    string FotoConductor, string FotoMonitora);
+    string FotoConductor, string FotoMonitora, string Descripcion = "");
 
 public record HorarioDto(TimeOnly Entrada, TimeOnly Salida);
 
@@ -99,8 +99,14 @@ public class ServicioPortal(
             {
                 var curso = e.Colegio.Cursos.FirstOrDefault(c => c.Activo && c.Grado == e.Grado && c.Jornada == e.Jornada)
                     ?? e.Colegio.Cursos.FirstOrDefault(c => c.Activo && c.Grado == e.Grado);
-                var ruta = rutas.FirstOrDefault(r => r.Estudiantes.Any(x => x.IdEstudiante == e.Id));
-                var asignacion = ruta is null ? null : ReglasAsignacion.Vigente(asignaciones, ruta.Id, hoy, Fechas.HoraColombia(reloj));
+                // Con una ruta de recogida y otra de entrega, la del trayecto de ahora (mañana = recogida).
+                var hora = Fechas.HoraColombia(reloj);
+                var trayecto = hora < new TimeOnly(12, 0) ? Trayecto.Recogida : Trayecto.Entrega;
+                var suyas = rutas.Where(r => r.Estudiantes.Any(x => x.IdEstudiante == e.Id)).ToList();
+                var ruta = suyas.FirstOrDefault(r => r.Trayecto == trayecto) ?? suyas.FirstOrDefault(r => r.Trayecto is null) ?? suyas.FirstOrDefault();
+                var asignacion = ruta is null ? null
+                    : ReglasAsignacion.Vigente(asignaciones, ruta.Id, hoy, hora, ruta.Trayecto is null ? trayecto : null)
+                        ?? ReglasAsignacion.Vigente(asignaciones, ruta.Id, hoy, hora);
                 return new EstudiantePortalDto(
                     e.Id, e.NombreCompleto, Iniciales(e.PrimerNombre, e.PrimerApellido), Catalogos.NombreGrado(e.Grado), e.Jornada, e.Direccion,
                     e.Colegio.RazonSocial, e.Colegio.Direccion, curso is null ? null : new HorarioDto(curso.HoraEntrada, curso.HoraSalida),
@@ -108,9 +114,10 @@ public class ServicioPortal(
                     ruta is null
                         ? null
                         : new TransporteEstudianteDto(
-                            ServicioRutas.Etiquetar(ruta), ruta.Jornada, ruta.Sector ?? "", asignacion?.Vehiculo.Placa ?? "",
+                            ServicioRutas.Etiquetar(ruta), ReglasRuta.Jornada(ruta), ruta.Sector ?? "", asignacion?.Vehiculo.Placa ?? "",
                             asignacion?.Conductor.NombreCompleto ?? "", asignacion?.Conductor.Telefono ?? "", asignacion?.Monitora?.NombreCompleto ?? "",
-                            asignacion?.Monitora?.Telefono ?? "", asignacion?.Conductor.Foto ?? "", asignacion?.Monitora?.Foto ?? ""),
+                            asignacion?.Monitora?.Telefono ?? "", asignacion?.Conductor.Foto ?? "", asignacion?.Monitora?.Foto ?? "",
+                            ReglasRuta.Descripcion(ruta)),
                     paradas.Where(p => p.IdEstudiante == e.Id)
                         .OrderBy(p => p.Viaje.Trayecto) // RECOGIDA antes que ENTREGA
                         .Select(p => new RecorridoHoyDto(p.IdViaje, p.Viaje.Trayecto, p.Viaje.Estado == EstadoViaje.EnCurso, p.Estado, p.HoraRecogida, p.HoraEntrega,

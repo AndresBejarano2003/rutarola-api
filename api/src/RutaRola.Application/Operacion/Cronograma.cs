@@ -32,7 +32,7 @@ public record TrayectoCronogramaDto(Trayecto Trayecto, string Estado, string Rec
 
 public record RutaCronogramaDto(
     Guid RutaId, string Codigo, string Nombre, string Jornada, string Colegio, string Vehiculo, string Conductor, string Monitora,
-    int Estudiantes, int Ausencias, IReadOnlyList<TrayectoCronogramaDto> Trayectos);
+    int Estudiantes, int Ausencias, IReadOnlyList<TrayectoCronogramaDto> Trayectos, string Descripcion = "");
 
 /// <summary>Aviso de ausencia del acudiente: <c>trayecto</c> <c>""</c> = recogida y entrega.</summary>
 public record AusenciaCronogramaDto(
@@ -88,7 +88,7 @@ public class ServicioCronograma(IBaseDatos db, ParametrosEmpresa parametros, Ser
             {
                 var asignacion = ReglasAsignacion.Vigente(datos.Asignaciones, r.Id, d);
                 var estudiantes = r.Estudiantes.Where(e => e.Activo && Viaja(e.IdEstudiante)).Select(e => e.IdEstudiante).ToHashSet();
-                var trayectos = new[] { Trayecto.Recogida, Trayecto.Entrega }.Select(t =>
+                var trayectos = ReglasRuta.Trayectos(r.Trayecto).Select(t =>
                 {
                     var v = viajes.FirstOrDefault(x => x.IdRuta == r.Id && x.Trayecto == t);
                     var estado = v is null ? (d < hoy ? "SIN_REGISTRO" : "PROGRAMADO")
@@ -96,11 +96,11 @@ public class ServicioCronograma(IBaseDatos db, ParametrosEmpresa parametros, Ser
                     return new TrayectoCronogramaDto(t, estado, v?.Id.ToString() ?? "", Hora(v?.HoraInicio), Hora(v?.HoraFin));
                 }).ToList();
                 return new RutaCronogramaDto(
-                    r.Id, r.Codigo, r.Nombre, r.Jornada, string.Join(" · ", ServicioRutas.ColegiosEnOrden(r).Select(id => datos.Colegios.GetValueOrDefault(id, ""))),
+                    r.Id, r.Codigo, r.Nombre, ReglasRuta.Jornada(r), string.Join(" · ", ServicioRutas.ColegiosEnOrden(r).Select(id => datos.Colegios.GetValueOrDefault(id, ""))),
                     asignacion is null ? "" : datos.Vehiculos.FirstOrDefault(v => v.Id == asignacion.IdVehiculo)?.Placa ?? "",
                     asignacion is null ? "" : datos.Empleados.GetValueOrDefault(asignacion.IdConductor, ""),
                     asignacion?.IdMonitora is { } m ? datos.Empleados.GetValueOrDefault(m, "") : "",
-                    estudiantes.Count, avisos.Count(a => estudiantes.Contains(a.IdEstudiante)), trayectos);
+                    estudiantes.Count, avisos.Count(a => estudiantes.Contains(a.IdEstudiante)), trayectos, ReglasRuta.Descripcion(r));
             }).ToList();
 
         var ausencias = avisos

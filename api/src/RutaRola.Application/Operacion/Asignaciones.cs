@@ -14,11 +14,15 @@ namespace RutaRola.Application.Operacion;
 public record AsignacionDto(
     Guid Id, Guid RutaId, Guid VehiculoId, Guid ConductorId, string MonitoraId, DateOnly FechaInicio, DateOnly? FechaFin,
     string Estado, string Observaciones, DateTime FechaCreacion, DateTime? FechaActualizacion,
-    TimeOnly? HoraInicio = null, TimeOnly? HoraFin = null);
+    TimeOnly? HoraInicio = null, TimeOnly? HoraFin = null, string Trayecto = ReglasRuta.Ambos);
 
+/// <summary>
+/// <c>trayecto</c>: AMBOS (por defecto), RECOGIDA o ENTREGA; en una ruta por horario es siempre el de la ruta. Así la
+/// recogida y la entrega de una ruta de ida y regreso pueden tener personal distinto.
+/// </summary>
 public record SolicitudAsignacion(
     Guid? RutaId, Guid? VehiculoId, Guid? ConductorId, Guid? MonitoraId, DateOnly? FechaInicio, DateOnly? FechaFin,
-    string? Estado, string? Observaciones, TimeOnly? HoraInicio = null, TimeOnly? HoraFin = null);
+    string? Estado, string? Observaciones, TimeOnly? HoraInicio = null, TimeOnly? HoraFin = null, string? Trayecto = null);
 
 /// <summary>
 /// <c>empleadoId</c> = conductor o monitora; <c>fecha</c> = las que cubren ese día (<c>YYYY-MM-DD</c>).
@@ -64,9 +68,11 @@ public static class ReglasAsignacion
     /// La asignación activa que cubre la ruta ese día. Si hay varias (turnos por horario), la del turno en curso a
     /// <paramref name="hora"/> o, si ninguno está en curso, la siguiente del día (o la primera).
     /// </summary>
-    public static AsignacionRuta? Vigente(IEnumerable<AsignacionRuta> asignaciones, Guid idRuta, DateOnly fecha, TimeOnly? hora = null)
+    public static AsignacionRuta? Vigente(
+        IEnumerable<AsignacionRuta> asignaciones, Guid idRuta, DateOnly fecha, TimeOnly? hora = null, Trayecto? trayecto = null)
     {
-        var delDia = Ordenar(asignaciones.Where(a => a.Activo && a.IdRuta == idRuta && Cubre(a, fecha))).ToList();
+        var delDia = Ordenar(asignaciones.Where(a => a.Activo && a.IdRuta == idRuta && Cubre(a, fecha)
+            && (trayecto is not { } t || ReglasRuta.Cubre(a.Trayecto, t)))).ToList();
         if (delDia.Count <= 1 || hora is not { } h)
         {
             return delDia.FirstOrDefault();
@@ -90,6 +96,7 @@ public class ValidadorSolicitudAsignacion : AbstractValidator<SolicitudAsignacio
             .WithMessage("La fecha de fin no puede ser anterior a la de inicio.");
         RuleFor(x => x.Estado).EstadoRegistroValido();
         RuleFor(x => x.Observaciones).MaximumLength(500).WithMessage("Las observaciones admiten máximo 500 caracteres.");
+        RuleFor(x => x.Trayecto).Must(ReglasRuta.EsValido).WithMessage("El trayecto debe ser AMBOS, RECOGIDA o ENTREGA.");
         RuleFor(x => x.HoraFin).NotNull().When(x => x.HoraInicio is not null)
             .WithMessage("Ingresa la hora de fin del horario (o deja las dos vacías para toda la jornada).");
         RuleFor(x => x.HoraInicio).NotNull().When(x => x.HoraFin is not null)
@@ -159,7 +166,7 @@ public class ServicioAsignaciones(IBaseDatos db, TimeProvider reloj)
         Task.FromResult<IReadOnlyList<AsignacionDto>>(registros.Select(a => new AsignacionDto(
             a.Id, a.IdRuta, a.IdVehiculo, a.IdConductor, a.IdMonitora?.ToString() ?? "", a.FechaInicio, a.FechaFin,
             EstadoRegistro.Texto(a.Activo), a.Observaciones ?? "", a.FechaCreacion, a.FechaActualizacion,
-            a.HoraInicio, a.HoraFin)).ToList());
+            a.HoraInicio, a.HoraFin, ReglasRuta.Texto(a.Trayecto))).ToList());
 
     protected override async Task AplicarAsync(AsignacionRuta a, SolicitudAsignacion s, bool nuevo, CancellationToken ct)
     {
@@ -177,6 +184,17 @@ public class ServicioAsignaciones(IBaseDatos db, TimeProvider reloj)
         }
 
         static ErrorNegocio Falla(string mensaje) => new(mensaje, CodigoError.Validacion);
+        // En una ruta por horario la asignación hace el trayecto de la ruta.
+        var trayecto = ruta.Trayecto ?? ReglasRuta.Leer(s.Trayecto);
+        // Sin horario propio, la de una ruta por horario toma su franja; la de un solo trayecto debe indicar su horario.
+        if (s.HoraInicio is null && ruta.Trayecto is not null)
+        {
+            s = s with { HoraInicio = ruta.HoraDesde, HoraFin = ruta.HoraHasta };
+        }
+        if (trayecto is { } t && s.HoraInicio is null)
+        {
+            throw Falla($"Indica el horario de la {(t == Trayecto.Recogida ? "recogida" : "entrega")} (hora de inicio y de fin).");
+        }
         if (conductor.TipoEmpleado != TipoEmpleado.Conductor) throw Falla("El empleado elegido como conductor no es conductor.");
         if (monitora is not null && monitora.TipoEmpleado != TipoEmpleado.Monitora) throw Falla("El empleado elegido como monitora no es monitora.");
 
@@ -203,7 +221,7 @@ public class ServicioAsignaciones(IBaseDatos db, TimeProvider reloj)
             {
                 throw Falla($"El vehículo {vehiculo.Placa} tiene vencido: {string.Join(", ", vencidos)}.");
             }
-            await ValidarCrucesAsync(nuevo ? null : a.Id, ruta, vehiculo, conductor, monitora, s, ct);
+            await ValidarCrucesAsync(nuevo ? null : a.Id, ruta, vehiculo, conductor, monitora, s, trayecto, ct);
         }
 
         a.IdRuta = ruta.Id;
@@ -214,6 +232,7 @@ public class ServicioAsignaciones(IBaseDatos db, TimeProvider reloj)
         a.FechaFin = s.FechaFin;
         a.HoraInicio = s.HoraInicio;
         a.HoraFin = s.HoraFin;
+        a.Trayecto = trayecto;
         a.Activo = activa;
         a.Observaciones = Texto.Opcional(s.Observaciones);
     }
@@ -223,22 +242,27 @@ public class ServicioAsignaciones(IBaseDatos db, TimeProvider reloj)
     /// no están en otra asignación activa que se cruce (de cualquier ruta).
     /// </summary>
     private async Task ValidarCrucesAsync(
-        Guid? idActual, Ruta ruta, Vehiculo vehiculo, Empleado conductor, Empleado? monitora, SolicitudAsignacion s, CancellationToken ct)
+        Guid? idActual, Ruta ruta, Vehiculo vehiculo, Empleado conductor, Empleado? monitora, SolicitudAsignacion s, Trayecto? trayecto,
+        CancellationToken ct)
     {
         var inicio = s.FechaInicio!.Value;
         var fin = s.FechaFin;
         var candidatas = await Db.AsignacionesRuta.Include(x => x.Ruta)
             .Where(x => x.Id != idActual && x.Activo && x.FechaInicio <= (fin ?? DateOnly.MaxValue) && (x.FechaFin == null || x.FechaFin >= inicio))
             .ToListAsync(ct);
+        // Sin horario propio cuenta la franja de la ruta; recogida y entrega no se cruzan entre sí.
         var cruzadas = candidatas
-            .Where(x => ReglasAsignacion.HorarioSeCruza(s.HoraInicio, s.HoraFin, ruta.Jornada, x.HoraInicio, x.HoraFin, x.Ruta.Jornada))
+            .Where(x => ReglasRuta.SeCruzan(trayecto, ReglasRuta.DeAsignacion(x))
+                && ReglasAsignacion.HorarioSeCruza(s.HoraInicio ?? ruta.HoraDesde, s.HoraFin ?? ruta.HoraHasta, ruta.Jornada,
+                    x.HoraInicio ?? x.Ruta.HoraDesde, x.HoraFin ?? x.Ruta.HoraHasta, x.Ruta.Jornada))
             .OrderBy(x => x.FechaInicio).ToList();
 
         if (cruzadas.FirstOrDefault(x => x.IdRuta == ruta.Id) is { } misma)
         {
             throw new ErrorNegocio(
-                $"La ruta {ServicioRutas.Etiquetar(ruta)} ya tiene una asignación activa {ReglasAsignacion.Periodo(misma)} que se cruza. " +
-                "Cambia las fechas o el horario, o inactívala primero.", CodigoError.Duplicado);
+                $"La ruta {ServicioRutas.Etiquetar(ruta)} ya tiene una asignación activa {ReglasAsignacion.Periodo(misma)}" +
+                $"{TextoTrayecto(ReglasRuta.DeAsignacion(misma))} que se cruza. Cambia el trayecto, las fechas o el horario, o inactívala primero.",
+                CodigoError.Duplicado);
         }
         foreach (var otra in cruzadas)
         {
@@ -257,6 +281,13 @@ public class ServicioAsignaciones(IBaseDatos db, TimeProvider reloj)
             }
         }
     }
+
+    private static string TextoTrayecto(Trayecto? t) => t switch
+    {
+        Trayecto.Recogida => " (recogida)",
+        Trayecto.Entrega => " (entrega)",
+        _ => "",
+    };
 
     /// <summary>Nombres de <c>DOCUMENTOS_VEHICULO</c> del frontend.</summary>
     public static string NombreDocumento(TipoDocumentoVehiculo tipo) => tipo switch

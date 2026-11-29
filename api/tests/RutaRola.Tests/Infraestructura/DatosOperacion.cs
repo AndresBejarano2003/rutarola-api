@@ -11,8 +11,12 @@ public static class DatosOperacion
     public static DateOnly Hoy => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(-5));
 
     public static Dictionary<string, object?> Ruta(Guid colegioId, IEnumerable<Guid> estudianteIds, string? codigo = null,
-        string jornada = "Mañana", string estado = "ACTIVO", IEnumerable<Guid>? colegioIds = null) => new()
+        string jornada = "Mañana", string estado = "ACTIVO", IEnumerable<Guid>? colegioIds = null,
+        string trayecto = "AMBOS", string horaDesde = "", string horaHasta = "") => new()
     {
+        ["trayecto"] = trayecto,
+        ["horaDesde"] = horaDesde,
+        ["horaHasta"] = horaHasta,
         ["codigo"] = codigo ?? $"R-{Random.Shared.Next(100, 99999)}",
         ["nombre"] = "Norte",
         ["colegioIds"] = (colegioIds ?? [colegioId]).ToArray(),
@@ -24,8 +28,10 @@ public static class DatosOperacion
     };
 
     public static Dictionary<string, object?> Asignacion(Guid rutaId, Guid vehiculoId, Guid conductorId, Guid? monitoraId,
-        string? fechaInicio = null, string fechaFin = "", string estado = "ACTIVO", string horaInicio = "", string horaFin = "") => new()
+        string? fechaInicio = null, string fechaFin = "", string estado = "ACTIVO", string horaInicio = "", string horaFin = "",
+        string trayecto = "AMBOS") => new()
     {
+        ["trayecto"] = trayecto,
         ["rutaId"] = rutaId,
         ["vehiculoId"] = vehiculoId,
         ["conductorId"] = conductorId,

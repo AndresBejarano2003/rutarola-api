@@ -22,7 +22,8 @@ public record SolicitudColegio(
 
 /// <summary><c>texto</c> busca en razón social y NIT.</summary>
 /// <summary><c>jornada</c>: colegios con algún curso activo en esa jornada (al armar una ruta).</summary>
-public record FiltrosColegio(string? Texto = null, string? Estado = null, string? Jornada = null);
+/// <summary><c>trayecto</c> + <c>horaDesde</c>/<c>horaHasta</c>: colegios con cursos que entran o salen en esa franja (rutas por horario).</summary>
+public record FiltrosColegio(string? Texto = null, string? Estado = null, string? Jornada = null, string? Trayecto = null, string? HoraDesde = null, string? HoraHasta = null);
 
 public class ValidadorSolicitudColegio : AbstractValidator<SolicitudColegio>
 {
@@ -73,7 +74,16 @@ public class ServicioColegios(IBaseDatos db) : ServicioCrud<Colegio, ColegioDto,
             var activo = EstadoRegistro.EsActivo(estado);
             consulta = consulta.Where(c => c.Activo == activo);
         }
-        if (Texto.Opcional(f.Jornada) is { } jornada)
+        var jornadaFiltro = Texto.Opcional(f.Jornada);
+        if (ReglasRuta.Leer(f.Trayecto) is { } trayecto && ReglasRuta.LeerHora(f.HoraDesde) is { } desde && ReglasRuta.LeerHora(f.HoraHasta) is { } hasta)
+        {
+            consulta = trayecto == Domain.Enums.Trayecto.Recogida
+                ? consulta.Where(c => c.Cursos.Any(x => x.Activo && (jornadaFiltro == null || x.Jornada == jornadaFiltro)
+                    && x.HoraEntrada >= desde && x.HoraEntrada <= hasta))
+                : consulta.Where(c => c.Cursos.Any(x => x.Activo && (jornadaFiltro == null || x.Jornada == jornadaFiltro)
+                    && x.HoraSalida >= desde && x.HoraSalida <= hasta));
+        }
+        else if (jornadaFiltro is { } jornada)
         {
             consulta = consulta.Where(c => c.Cursos.Any(x => x.Activo && x.Jornada == jornada));
         }

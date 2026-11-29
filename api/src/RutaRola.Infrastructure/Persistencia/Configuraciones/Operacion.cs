@@ -119,6 +119,7 @@ internal class RutaConfig : IEntityTypeConfiguration<Ruta>
         b.Property(x => x.Codigo).HasMaxLength(20);
         b.Property(x => x.Nombre).HasMaxLength(100);
         b.Property(x => x.Jornada).HasMaxLength(20);
+        b.Property(x => x.Trayecto).HasMaxLength(20); // null = ida y regreso
         b.Property(x => x.Sector).HasMaxLength(100);
         b.HasIndex(x => new { x.IdEmpresa, x.Codigo }).IsUnique();
     }
@@ -157,6 +158,7 @@ internal class AsignacionRutaConfig : IEntityTypeConfiguration<AsignacionRuta>
     public void Configure(EntityTypeBuilder<AsignacionRuta> b)
     {
         b.Tabla("asignaciones_ruta", "id_asignacion");
+        b.Property(x => x.Trayecto).HasMaxLength(20); // null = recogida y entrega
         b.HasOne(x => x.Ruta).WithMany().HasForeignKey(x => x.IdRuta);
         b.HasOne(x => x.Vehiculo).WithMany().HasForeignKey(x => x.IdVehiculo);
         b.HasOne(x => x.Conductor).WithMany().HasForeignKey(x => x.IdConductor);

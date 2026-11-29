@@ -48,7 +48,7 @@ public class ServicioConductores(IBaseDatos db, TimeProvider reloj, ParametrosEm
             .OrderBy(a => a.FechaInicio > hoy).ThenBy(a => a.FechaInicio).ThenBy(a => a.HoraInicio)
             .Select(a => new
             {
-                a.Id, a.IdConductor, Ruta = a.Ruta.Codigo + " · " + a.Ruta.Nombre, a.Ruta.Jornada,
+                a.Id, a.IdConductor, Ruta = a.Ruta.Codigo + " · " + a.Ruta.Nombre, Jornada = a.Ruta.Jornada == "" ? "Varias" : a.Ruta.Jornada,
                 Vehiculo = a.Vehiculo.Placa + " · Interno " + a.Vehiculo.NumeroInterno + " · " + a.Vehiculo.Marca,
                 Monitora = a.Monitora,
             })

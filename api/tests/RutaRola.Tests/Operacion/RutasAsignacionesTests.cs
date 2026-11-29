@@ -56,7 +56,7 @@ public class RutasAsignacionesTests(BaseDatosPrueba bd)
         Assert.Equal("R-02", editada.Codigo);
 
         var choque = await c.PostAsJsonAsync("/api/v1/rutas", DatosOperacion.Ruta(colegio.Id, [estudiante.Id]), ClienteApi.Json);
-        Assert.Equal("Uno o más estudiantes ya están en la ruta R-01 · Norte (jornada Mañana). Quítalos de esa ruta primero.",
+        Assert.Equal("Uno o más estudiantes ya están en la ruta R-01 · Norte (Jornada Mañana), que hace el mismo trayecto. Quítalos de esa ruta primero.",
             await choque.MensajeErrorAsync(HttpStatusCode.UnprocessableEntity));
         // La ruta inactiva sí se permite.
         await c.CrearAsync<RutaDto>("rutas", DatosOperacion.Ruta(colegio.Id, [estudiante.Id], estado: "INACTIVO"));
@@ -165,7 +165,7 @@ public class RutasAsignacionesTests(BaseDatosPrueba bd)
         // Cruces: la ruta no tiene dos asignaciones que se crucen; nadie en dos asignaciones que se crucen.
         await c.CrearAsync<AsignacionDto>("asignaciones", DatosOperacion.Asignacion(ruta.Id, vehiculo.Id, conductor.Id, monitora.Id));
         var desde = DatosOperacion.Hoy.AddDays(-30).ToString("yyyy-MM-dd");
-        Assert.Equal($"La ruta R-01 · Norte ya tiene una asignación activa desde el {desde} que se cruza. Cambia las fechas o el horario, o inactívala primero.",
+        Assert.Equal($"La ruta R-01 · Norte ya tiene una asignación activa desde el {desde} que se cruza. Cambia el trayecto, las fechas o el horario, o inactívala primero.",
             await Falla(DatosOperacion.Asignacion(ruta.Id, vehiculo.Id, conductor.Id, null), HttpStatusCode.Conflict));
         var (colegio2, _, e3) = await c.CrearEstudianteAsync();
         var ruta2 = await c.CrearAsync<RutaDto>("rutas", DatosOperacion.Ruta(colegio2.Id, [e3.Id], "R-02"));
@@ -216,7 +216,7 @@ public class RutasAsignacionesTests(BaseDatosPrueba bd)
 
         // Horas que se cruzan con la de la mañana: 409 con el periodo de la otra.
         var cruce = await Crear(DatosOperacion.Asignacion(ruta.Id, vehiculo2.Id, conductor2.Id, null, Dia(2), Dia(3), horaInicio: "07:00", horaFin: "09:00"));
-        Assert.Equal($"La ruta {ruta.Codigo} · Norte ya tiene una asignación activa del {Dia(0)} al {Dia(6)}, 05:30–08:00 que se cruza. Cambia las fechas o el horario, o inactívala primero.",
+        Assert.Equal($"La ruta {ruta.Codigo} · Norte ya tiene una asignación activa del {Dia(0)} al {Dia(6)}, 05:30–08:00 que se cruza. Cambia el trayecto, las fechas o el horario, o inactívala primero.",
             await cruce.MensajeErrorAsync(HttpStatusCode.Conflict));
 
         // El conductor de la mañana no puede estar en otra ruta a la misma hora, pero sí en otro horario.

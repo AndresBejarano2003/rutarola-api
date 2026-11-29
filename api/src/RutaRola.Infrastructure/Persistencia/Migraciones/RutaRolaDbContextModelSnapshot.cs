@@ -1002,6 +1002,11 @@ namespace RutaRola.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("text")
                         .HasColumnName("observaciones");
 
+                    b.Property<string>("Trayecto")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("trayecto");
+
                     b.HasKey("Id")
                         .HasName("pk_asignaciones_ruta");
 
@@ -1643,6 +1648,14 @@ namespace RutaRola.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("fecha_creacion");
 
+                    b.Property<TimeOnly?>("HoraDesde")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("hora_desde");
+
+                    b.Property<TimeOnly?>("HoraHasta")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("hora_hasta");
+
                     b.Property<Guid>("IdEmpresa")
                         .HasColumnType("uuid")
                         .HasColumnName("id_empresa");
@@ -1667,6 +1680,11 @@ namespace RutaRola.Infrastructure.Persistencia.Migraciones
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("sector");
+
+                    b.Property<string>("Trayecto")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("trayecto");
 
                     b.HasKey("Id")
                         .HasName("pk_rutas");
