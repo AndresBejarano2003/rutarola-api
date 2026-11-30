@@ -181,3 +181,40 @@ internal class EnvioProgramacionConfig : IEntityTypeConfiguration<EnvioProgramac
         b.HasIndex(x => new { x.IdProgramacion, x.Periodo, x.Canal }).IsUnique().HasDatabaseName("ix_envios_programacion_unico");
     }
 }
+
+internal class PasarelaPagoEmpresaConfig : IEntityTypeConfiguration<PasarelaPagoEmpresa>
+{
+    public void Configure(EntityTypeBuilder<PasarelaPagoEmpresa> b)
+    {
+        b.Tabla("pasarelas_pago", "id_pasarela_pago");
+        b.Property(x => x.LlavePublica).HasMaxLength(120);
+        b.Property(x => x.SecretoIntegridad).HasMaxLength(500);
+        b.Property(x => x.SecretoEventos).HasMaxLength(500);
+        b.Property(x => x.NombreComercio).HasMaxLength(200);
+        b.HasIndex(x => x.IdEmpresa).IsUnique().HasDatabaseName("ix_pasarelas_pago_id_empresa");
+    }
+}
+
+internal class PagoEnLineaConfig : IEntityTypeConfiguration<PagoEnLinea>
+{
+    public void Configure(EntityTypeBuilder<PagoEnLinea> b)
+    {
+        b.Tabla("pagos_en_linea", "id_pago_en_linea");
+        b.Property(x => x.Referencia).HasMaxLength(40);
+        b.Property(x => x.Periodos).HasMaxLength(400);
+        b.Property(x => x.Ambiente).HasMaxLength(10);
+        b.Property(x => x.IdTransaccion).HasMaxLength(100);
+        b.Property(x => x.MetodoPago).HasMaxLength(40);
+        b.Property(x => x.Detalle).HasMaxLength(500);
+        b.Property(x => x.NumeroFactura).HasMaxLength(20);
+        b.Property(x => x.NombreAcudiente).HasMaxLength(200);
+        b.Property(x => x.NombreEstudiante).HasMaxLength(200);
+        b.HasOne(x => x.Factura).WithMany().HasForeignKey(x => x.IdFactura);
+        b.HasOne(x => x.Acudiente).WithMany().HasForeignKey(x => x.IdAcudiente);
+        b.HasOne(x => x.Recibo).WithMany().HasForeignKey(x => x.IdRecibo);
+        b.HasIndex(x => x.Referencia).IsUnique().HasDatabaseName("ix_pagos_en_linea_referencia");
+        b.HasIndex(x => new { x.IdEmpresa, x.FechaCreacion });
+        b.HasIndex(x => x.IdFactura);
+        b.HasIndex(x => x.IdAcudiente);
+    }
+}

@@ -13,11 +13,23 @@ internal sealed class PasarelaWompi(IOptions<OpcionesWompi> opciones) : IPasarel
         Timeout = TimeSpan.FromSeconds(15),
     };
 
-    public async Task<TransaccionPasarela?> ConsultarAsync(string idTransaccion, CancellationToken ct)
+    public Task<TransaccionPasarela?> ConsultarAsync(string idTransaccion, CancellationToken ct) =>
+        ConsultarAsync(opciones.Value.LlavePublica, idTransaccion, ct);
+
+    public async Task<string?> ComercioAsync(string llavePublica, CancellationToken ct)
     {
-        var o = opciones.Value;
-        using var peticion = new HttpRequestMessage(HttpMethod.Get, $"{o.UrlApi}/transactions/{Uri.EscapeDataString(idTransaccion)}");
-        peticion.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", o.LlavePublica);
+        using var respuesta = await http.GetAsync($"{FirmasWompi.UrlApi(llavePublica)}/merchants/{Uri.EscapeDataString(llavePublica)}", ct);
+        if (respuesta.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized or HttpStatusCode.UnprocessableEntity) return null;
+        respuesta.EnsureSuccessStatusCode();
+        using var json = await JsonDocument.ParseAsync(await respuesta.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+        return json.RootElement.TryGetProperty("data", out var data) && data.TryGetProperty("name", out var nombre) ? nombre.GetString() ?? "" : "";
+    }
+
+    public async Task<TransaccionPasarela?> ConsultarAsync(string llavePublica, string idTransaccion, CancellationToken ct)
+    {
+        using var peticion = new HttpRequestMessage(
+            HttpMethod.Get, $"{FirmasWompi.UrlApi(llavePublica)}/transactions/{Uri.EscapeDataString(idTransaccion)}");
+        peticion.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", llavePublica);
         using var respuesta = await http.SendAsync(peticion, ct);
         if (respuesta.StatusCode == HttpStatusCode.NotFound) return null;
         respuesta.EnsureSuccessStatusCode();

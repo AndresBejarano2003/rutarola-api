@@ -166,6 +166,12 @@ public class ServicioRecibos(IBaseDatos db) : ServicioCrud<Pago, ReciboDto, Soli
         r.Observaciones = Texto.Opcional(s.Observaciones);
     }
 
-    /// <summary>Como el modo local: un recibo se puede eliminar (queda en la auditoría); lo usual es anularlo.</summary>
-    public override Task<string?> MotivoNoEliminarAsync(Guid id, CancellationToken ct = default) => Task.FromResult<string?>(null);
+    /// <summary>
+    /// Como el modo local: un recibo se puede eliminar (queda en la auditoría); lo usual es anularlo. El que creó un pago en
+    /// línea no: el dinero ya llegó por Wompi y el pago lo referencia.
+    /// </summary>
+    public override async Task<string?> MotivoNoEliminarAsync(Guid id, CancellationToken ct = default) =>
+        await Db.PagosEnLinea.AnyAsync(p => p.IdRecibo == id, ct)
+            ? "No se puede eliminar: lo registró un pago en línea del acudiente. Anúlalo si es necesario."
+            : null;
 }

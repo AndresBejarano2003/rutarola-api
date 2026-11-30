@@ -71,6 +71,22 @@ public class EventosWompiController(ServicioSuscripcion servicio) : ControladorA
     [AllowAnonymous]
     public async Task<IActionResult> Evento([FromBody] JsonElement evento, CancellationToken ct) =>
         await servicio.ProcesarEventoAsync(evento, ct) ? Ok() : Unauthorized();
+
+    /// <summary>
+    /// Eventos de la cuenta de Wompi DE UNA EMPRESA (pagos en línea de sus acudientes). Cada empresa registra en su panel de
+    /// Wompi <c>…/pagos/wompi/eventos/{idEmpresa}</c>; la firma se verifica con el secreto de eventos de esa empresa.
+    /// </summary>
+    [HttpPost("eventos/{idEmpresa:guid}")]
+    [AllowAnonymous]
+    public async Task<IActionResult> EventoEmpresa(
+        Guid idEmpresa, [FromBody] JsonElement evento, [FromServices] ContextoUsuarioHttp contexto,
+        [FromServices] RutaRola.Application.Finanzas.ServicioPagosEnLinea pagos, CancellationToken ct)
+    {
+        // Solo la empresa de la URL: los datos que se leen y el recibo que se crea quedan aislados como en cualquier petición.
+        contexto.Usar(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [new System.Security.Claims.Claim(RutaRola.Application.Comun.Reclamos.IdEmpresa, idEmpresa.ToString())], "EventoWompi")));
+        return await pagos.ProcesarEventoAsync(evento, ct) ? Ok() : Unauthorized();
+    }
 }
 
 /// <summary>

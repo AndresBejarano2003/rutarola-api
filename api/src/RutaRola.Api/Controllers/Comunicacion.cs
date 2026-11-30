@@ -75,6 +75,23 @@ public class PortalController(ServicioPortal servicio) : ControladorApi
         CancellationToken ct) =>
         StatusCode(StatusCodes.Status201Created, await avisos.CrearAsync(solicitud, ct));
 
+    /// <summary>
+    /// Pago en línea: meses con saldo de una factura del acudiente → URL del checkout de Wompi de SU empresa. 422 si la
+    /// empresa no tiene pagos en línea activos o un mes no tiene saldo.
+    /// </summary>
+    [HttpPost("pagos")]
+    [RequiereFuncionPlan(RutaRola.Application.Suscripciones.FuncionPlan.PagosEnLinea)]
+    public Task<RutaRola.Application.Finanzas.CheckoutPagoEnLineaDto> Pagar(
+        RutaRola.Application.Finanzas.SolicitudPagoEnLinea solicitud, [FromServices] RutaRola.Application.Finanzas.ServicioPagosEnLinea pagos,
+        CancellationToken ct) => pagos.CrearPagoAsync(solicitud, ct);
+
+    /// <summary>Al volver de Wompi (<c>?pago=&amp;id=</c>): consulta la transacción y, si quedó aprobada, crea el recibo.</summary>
+    [HttpPost("pagos/{referencia}/verificacion")]
+    public Task<RutaRola.Application.Finanzas.PagoEnLineaDto> VerificarPago(
+        string referencia, RutaRola.Application.Suscripciones.SolicitudVerificacionPago solicitud,
+        [FromServices] RutaRola.Application.Finanzas.ServicioPagosEnLinea pagos, CancellationToken ct) =>
+        pagos.VerificarAsync(referencia, solicitud, ct);
+
     /// <summary>Retira el aviso (422 si la ruta ya lo confirmó o es de un día pasado).</summary>
     [HttpDelete("avisos/{id:guid}")]
     public async Task<IActionResult> CancelarAviso(Guid id, [FromServices] RutaRola.Application.Operacion.ServicioAvisosAusencia avisos, CancellationToken ct)

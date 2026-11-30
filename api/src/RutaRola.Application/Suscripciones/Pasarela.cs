@@ -22,7 +22,7 @@ public class OpcionesWompi
     public bool Habilitada => LlavePublica.Length > 0 && SecretoIntegridad.Length > 0;
     public bool Produccion => LlavePublica.StartsWith("pub_prod_", StringComparison.Ordinal);
     public string Ambiente => Produccion ? "prod" : "test";
-    public string UrlApi => Produccion ? "https://production.wompi.co/v1" : "https://sandbox.wompi.co/v1";
+    public string UrlApi => FirmasWompi.UrlApi(LlavePublica);
 }
 
 /// <summary>Una transacción tal como la informa Wompi (evento o consulta).</summary>
@@ -34,11 +34,25 @@ public interface IPasarelaPagos
 {
     /// <summary><c>GET {api}/transactions/{id}</c> (público con la llave pública). null si no existe.</summary>
     Task<TransaccionPasarela?> ConsultarAsync(string idTransaccion, CancellationToken ct);
+
+    /// <summary>Igual, con la llave pública de otra cuenta de Wompi (la pasarela de una empresa).</summary>
+    Task<TransaccionPasarela?> ConsultarAsync(string llavePublica, string idTransaccion, CancellationToken ct);
+
+    /// <summary><c>GET {api}/merchants/{llave}</c>: nombre del comercio, o null si la llave no existe en Wompi.</summary>
+    Task<string?> ComercioAsync(string llavePublica, CancellationToken ct);
 }
 
 /// <summary>Firmas de Wompi (documentación oficial: widget-checkout-web y eventos).</summary>
 public static class FirmasWompi
 {
+    /// <summary>API de Wompi según la llave: <c>pub_prod_…</c> → producción; cualquier otra → sandbox.</summary>
+    public static string UrlApi(string llavePublica) =>
+        llavePublica.StartsWith("pub_prod_", StringComparison.Ordinal) ? "https://production.wompi.co/v1" : "https://sandbox.wompi.co/v1";
+
+    /// <summary>URL del Web Checkout de Wompi (el mismo para sandbox y producción; lo decide la llave).</summary>
+    public static string UrlCheckout(IEnumerable<(string Nombre, string Valor)> parametros) =>
+        "https://checkout.wompi.co/p/?" + string.Join('&', parametros.Select(p => $"{p.Nombre}={Uri.EscapeDataString(p.Valor)}"));
+
     /// <summary>Firma de integridad del checkout: SHA256(referencia + centavos + moneda + secreto de integridad).</summary>
     public static string Integridad(string referencia, long centavos, string moneda, string secreto) =>
         Sha256($"{referencia}{centavos}{moneda}{secreto}");

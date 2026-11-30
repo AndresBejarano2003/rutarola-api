@@ -63,7 +63,9 @@ public record PortalAcudienteDto(
     IReadOnlyList<ReciboPortalDto> Recibos, IReadOnlyList<CotizacionPortalDto> Cotizaciones, ResumenCuentaDto Resumen,
     bool UbicacionEnVivo,
     // En la recogida, ve la ubicación también antes de que suba su estudiante (gps.acudientes_ven_antes_de_recoger).
-    bool UbicacionAntesDeRecoger = true);
+    bool UbicacionAntesDeRecoger = true,
+    // La empresa recibe pagos en línea (pasarela Wompi activa y plan con PAGOS_EN_LINEA): botón "Pagar en línea".
+    bool PagosEnLinea = false);
 
 /// <summary>
 /// Portal del acudiente del token (nunca de un parámetro), igual que <c>PortalLocal</c>: solo SUS estudiantes
@@ -72,7 +74,7 @@ public record PortalAcudienteDto(
 /// </summary>
 public class ServicioPortal(
     IBaseDatos db, IContextoUsuario usuario, ParametrosEmpresa parametros, TimeProvider reloj, ServicioAvisosAusencia avisosAusencia,
-    Suscripciones.ServicioSuscripcion suscripcion)
+    Suscripciones.ServicioSuscripcion suscripcion, ServicioPagosEnLinea pagosEnLinea)
 {
     public async Task<PortalAcudienteDto> ObtenerAsync(CancellationToken ct = default)
     {
@@ -149,7 +151,8 @@ public class ServicioPortal(
             resumen,
             // La empresa comparte la ubicación Y su plan incluye el GPS en vivo.
             await parametros.AcudientesVenUbicacionAsync(ct) && await suscripcion.TieneFuncionAsync(Suscripciones.FuncionPlan.GpsEnVivo, ct),
-            await parametros.AcudientesVenAntesDeRecogerAsync(ct));
+            await parametros.AcudientesVenAntesDeRecogerAsync(ct),
+            await pagosEnLinea.DisponibleAsync(ct));
     }
 
     private static string Iniciales(string nombre, string apellido) =>

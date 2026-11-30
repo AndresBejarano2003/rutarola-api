@@ -72,6 +72,8 @@ public class RutaRolaDbContext(
     public DbSet<FacturaDetalle> FacturasDetalle => Set<FacturaDetalle>();
     public DbSet<PagoDetalle> PagosDetalle => Set<PagoDetalle>();
     public DbSet<Pago> Pagos => Set<Pago>();
+    public DbSet<PasarelaPagoEmpresa> PasarelasPago => Set<PasarelaPagoEmpresa>();
+    public DbSet<PagoEnLinea> PagosEnLinea => Set<PagoEnLinea>();
     public DbSet<Cotizacion> Cotizaciones => Set<Cotizacion>();
     public DbSet<CotizacionEstudiante> CotizacionesEstudiantes => Set<CotizacionEstudiante>();
     public DbSet<Gasto> Gastos => Set<Gasto>();

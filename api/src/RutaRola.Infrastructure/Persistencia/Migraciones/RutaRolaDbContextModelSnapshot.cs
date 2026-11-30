@@ -818,6 +818,178 @@ namespace RutaRola.Infrastructure.Persistencia.Migraciones
                     b.ToTable("pagos_detalle", (string)null);
                 });
 
+            modelBuilder.Entity("RutaRola.Domain.Finanzas.PagoEnLinea", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id_pago_en_linea");
+
+                    b.Property<string>("Ambiente")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("ambiente");
+
+                    b.Property<string>("Detalle")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("detalle");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("estado");
+
+                    b.Property<DateTime?>("FechaActualizacion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_actualizacion");
+
+                    b.Property<DateTime?>("FechaAplicacion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_aplicacion");
+
+                    b.Property<DateTime>("FechaCreacion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_creacion");
+
+                    b.Property<Guid>("IdAcudiente")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id_acudiente");
+
+                    b.Property<Guid>("IdEmpresa")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id_empresa");
+
+                    b.Property<Guid>("IdFactura")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id_factura");
+
+                    b.Property<Guid?>("IdRecibo")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id_recibo");
+
+                    b.Property<string>("IdTransaccion")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("id_transaccion");
+
+                    b.Property<string>("MetodoPago")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("metodo_pago");
+
+                    b.Property<string>("NombreAcudiente")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("nombre_acudiente");
+
+                    b.Property<string>("NombreEstudiante")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("nombre_estudiante");
+
+                    b.Property<string>("NumeroFactura")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("numero_factura");
+
+                    b.Property<string>("Periodos")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("periodos");
+
+                    b.Property<string>("Referencia")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("referencia");
+
+                    b.Property<long>("ValorCentavos")
+                        .HasColumnType("bigint")
+                        .HasColumnName("valor_centavos");
+
+                    b.HasKey("Id")
+                        .HasName("pk_pagos_en_linea");
+
+                    b.HasIndex("IdAcudiente")
+                        .HasDatabaseName("ix_pagos_en_linea_id_acudiente");
+
+                    b.HasIndex("IdFactura")
+                        .HasDatabaseName("ix_pagos_en_linea_id_factura");
+
+                    b.HasIndex("IdRecibo")
+                        .HasDatabaseName("ix_pagos_en_linea_id_recibo");
+
+                    b.HasIndex("Referencia")
+                        .IsUnique()
+                        .HasDatabaseName("ix_pagos_en_linea_referencia");
+
+                    b.HasIndex("IdEmpresa", "FechaCreacion")
+                        .HasDatabaseName("ix_pagos_en_linea_id_empresa_fecha_creacion");
+
+                    b.ToTable("pagos_en_linea", (string)null);
+                });
+
+            modelBuilder.Entity("RutaRola.Domain.Finanzas.PasarelaPagoEmpresa", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id_pasarela_pago");
+
+                    b.Property<bool>("Activo")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activo");
+
+                    b.Property<DateTime?>("FechaActualizacion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_actualizacion");
+
+                    b.Property<DateTime>("FechaCreacion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_creacion");
+
+                    b.Property<Guid>("IdEmpresa")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id_empresa");
+
+                    b.Property<string>("LlavePublica")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("llave_publica");
+
+                    b.Property<string>("NombreComercio")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("nombre_comercio");
+
+                    b.Property<string>("SecretoEventos")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("secreto_eventos");
+
+                    b.Property<string>("SecretoIntegridad")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("secreto_integridad");
+
+                    b.HasKey("Id")
+                        .HasName("pk_pasarelas_pago");
+
+                    b.HasIndex("IdEmpresa")
+                        .IsUnique()
+                        .HasDatabaseName("ix_pasarelas_pago_id_empresa");
+
+                    b.ToTable("pasarelas_pago", (string)null);
+                });
+
             modelBuilder.Entity("RutaRola.Domain.Finanzas.PlantillaMensaje", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3895,6 +4067,52 @@ namespace RutaRola.Infrastructure.Persistencia.Migraciones
                         .HasConstraintName("fk_pagos_detalle_pagos_id_pago");
 
                     b.Navigation("Pago");
+                });
+
+            modelBuilder.Entity("RutaRola.Domain.Finanzas.PagoEnLinea", b =>
+                {
+                    b.HasOne("RutaRola.Domain.Personas.Acudiente", "Acudiente")
+                        .WithMany()
+                        .HasForeignKey("IdAcudiente")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_pagos_en_linea_acudientes_id_acudiente");
+
+                    b.HasOne("RutaRola.Domain.Seguridad.Empresa", null)
+                        .WithMany()
+                        .HasForeignKey("IdEmpresa")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_pagos_en_linea_empresas_id_empresa");
+
+                    b.HasOne("RutaRola.Domain.Finanzas.Factura", "Factura")
+                        .WithMany()
+                        .HasForeignKey("IdFactura")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_pagos_en_linea_facturas_id_factura");
+
+                    b.HasOne("RutaRola.Domain.Finanzas.Pago", "Recibo")
+                        .WithMany()
+                        .HasForeignKey("IdRecibo")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_pagos_en_linea_pagos_id_recibo");
+
+                    b.Navigation("Acudiente");
+
+                    b.Navigation("Factura");
+
+                    b.Navigation("Recibo");
+                });
+
+            modelBuilder.Entity("RutaRola.Domain.Finanzas.PasarelaPagoEmpresa", b =>
+                {
+                    b.HasOne("RutaRola.Domain.Seguridad.Empresa", null)
+                        .WithMany()
+                        .HasForeignKey("IdEmpresa")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_pasarelas_pago_empresas_id_empresa");
                 });
 
             modelBuilder.Entity("RutaRola.Domain.Finanzas.PlantillaMensaje", b =>

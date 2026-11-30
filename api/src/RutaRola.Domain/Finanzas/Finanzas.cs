@@ -225,3 +225,50 @@ public class EnvioProgramacion
     public Guid? IdMensajeWhatsapp { get; set; }
     public MensajeWhatsapp? MensajeWhatsapp { get; set; }
 }
+
+/// <summary>
+/// Pasarela de pagos de la empresa (su propia cuenta de Wompi): los acudientes le pagan directo a ella desde el portal.
+/// Una fila por empresa. Los secretos se guardan CIFRADOS (<c>CifradoSecretos</c>) y nunca se devuelven.
+/// </summary>
+public class PasarelaPagoEmpresa : EntidadEmpresa
+{
+    /// <summary><c>pub_test_…</c> (sandbox) o <c>pub_prod_…</c> (producción).</summary>
+    public string LlavePublica { get; set; } = "";
+    public string SecretoIntegridad { get; set; } = "";
+    public string SecretoEventos { get; set; } = "";
+    /// <summary>Nombre del comercio que devolvió Wompi al validar la llave.</summary>
+    public string? NombreComercio { get; set; }
+    /// <summary>Los acudientes ven "Pagar en línea" solo si está activa (y el plan lo incluye).</summary>
+    public bool Activo { get; set; }
+}
+
+/// <summary>
+/// Pago en línea de un acudiente a una factura de su empresa: uno o varios meses con saldo. Cuando Wompi lo aprueba el
+/// servidor crea el recibo (<see cref="IdRecibo"/>); si ya no se puede aplicar (p. ej. el mes se pagó por otro lado) queda
+/// APROBADO sin recibo con <see cref="Detalle"/> y la campana avisa al administrador.
+/// </summary>
+public class PagoEnLinea : EntidadEmpresa
+{
+    /// <summary><c>RRA-…</c>, única (la usa Wompi).</summary>
+    public string Referencia { get; set; } = "";
+    public Guid IdFactura { get; set; }
+    public Factura Factura { get; set; } = null!;
+    public Guid IdAcudiente { get; set; }
+    public Acudiente Acudiente { get; set; } = null!;
+    /// <summary>Meses que paga, <c>YYYY-MM</c> separados por coma.</summary>
+    public string Periodos { get; set; } = "";
+    public long ValorCentavos { get; set; }
+    public EstadoPagoEnLinea Estado { get; set; } = EstadoPagoEnLinea.Pendiente;
+    /// <summary><c>test</c> o <c>prod</c> según la llave con la que se creó.</summary>
+    public string Ambiente { get; set; } = "";
+    public string? IdTransaccion { get; set; }
+    public string? MetodoPago { get; set; }
+    public Guid? IdRecibo { get; set; }
+    public Pago? Recibo { get; set; }
+    public DateTime? FechaAplicacion { get; set; }
+    public string? Detalle { get; set; }
+    // Snapshot
+    public string NumeroFactura { get; set; } = "";
+    public string NombreAcudiente { get; set; } = "";
+    public string NombreEstudiante { get; set; } = "";
+}

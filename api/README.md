@@ -105,7 +105,8 @@ dotnet run --project src/RutaRola.Api -- migrar
 | `Soporte__CorreoEquipo` | — | Correo del equipo que recibe los tickets nuevos y las respuestas; vacío = todos los SuperAdmin activos. |
 | `Soporte__UrlFrontend` | — | Base de los enlaces de los correos (`https://app.rutarola.com`). |
 | `Wompi__LlavePublica`, `Wompi__SecretoIntegridad`, `Wompi__SecretoEventos` | para cobrar en línea | Llaves de Wompi (Desarrolladores). `pub_test_…` usa el sandbox, `pub_prod_…` producción. Sin llave pública o secreto de integridad, `POST /suscripcion/pagos` responde 422. |
-| `Wompi__UrlRetorno` | — | Frontend al que vuelve el navegador después de pagar (`https://app.rutarola.com`). |
+| `Wompi__UrlRetorno` | — | Frontend al que vuelve el navegador después de pagar (`https://app.rutarola.com`); también para los pagos en línea de los acudientes. |
+| `Cifrado__Clave` | para pagos de acudientes | 32 bytes en base64 (`openssl rand -base64 32`) con los que se cifran (AES-256-GCM) los secretos de Wompi de cada empresa. Sin ella no se pueden guardar (`cifradoDisponible: false`). **No cambiarla**: los secretos guardados dejarían de leerse y cada empresa tendría que escribirlos de nuevo (`secretosLegibles: false`). |
 | `Gps__DiasRetencion` | — | Días que se conservan las ubicaciones GPS (30; `0` = siempre). El proceso del servidor borra las más antiguas de todas las empresas: son posiciones de un vehículo con menores. |
 
 No se guardan secretos en el repo: en desarrollo `dotnet user-secrets` o `api/.env` (ignorado por git);
@@ -338,6 +339,29 @@ Las reglas de las cuotas viven en `Application/Finanzas/Cuotas.cs` (`ReglasCuota
 `Distribuir`, `PagosAsync`), iguales a `finanzas/cuotas.ts` del frontend, y las usan recibos, reportes
 (pendientes/morosos con `valorMes`, `abonado` y `valor` = saldo), cobros, cronograma, portal (`abonado`, `saldo`),
 tablero (recaudo por lo aplicado a cada mes) y notificaciones (no avisa fin de contrato si hay retiro).
+
+## Pagos en línea de los acudientes (migración `PagosEnLineaAcudientes`)
+
+Cada empresa conecta **su propia cuenta de Wompi**; el dinero llega directo a ella (RutaRola nunca lo recibe). Función
+de plan `PAGOS_EN_LINEA` (Esencial, Profesional, Empresarial).
+
+| Petición | Permiso | Respuesta |
+|---|---|---|
+| `GET /configuracion/pagos-en-linea` | `configuracion.gestionar` | `PasarelaPagoDto {llavePublica, ambiente PRUEBAS\|PRODUCCION\|"", tieneSecretoIntegridad, tieneSecretoEventos, nombreComercio, estado, empresaId, cifradoDisponible, secretosLegibles}`. Los secretos **nunca** se devuelven. |
+| `PUT /configuracion/pagos-en-linea {llavePublica, secretoIntegridad, secretoEventos, estado}` | ídem + plan (`[RequiereFuncionPlan(PagosEnLinea)]`) | Secretos vacíos = conservar. 400 formato (`pub_(test\|prod)_…`, `(test\|prod)_integrity_…`, `(test\|prod)_events_…`); 422 si Wompi no reconoce la llave (`GET /merchants/{llave}` → `nombreComercio`), si un secreto es de otro ambiente, si cambia el ambiente sin escribir los dos secretos, si se activa sin ellos o sin `Cifrado__Clave`. Tabla `pasarelas_pago` (una por empresa, secretos cifrados `v1:` AES-256-GCM con `CifradoSecretos`). |
+| `GET /pagos-en-linea?texto&estado&desde&hasta&pagina&tamano` | `pagos.leer` | `ListaPaginada<PagoEnLineaDto>`, más recientes primero; `estado=SIN_APLICAR` = aprobados sin recibo. |
+| `POST /portal/pagos {facturaId, periodos[]}` | acudiente + plan | El servidor calcula el valor (saldo de esos meses, ≤ 24), crea el `PagoEnLinea` PENDIENTE (referencia `RRA-…`) y devuelve `{referencia, url, valor}` con la URL firmada del checkout de Wompi **de la empresa** (redirige a `{Wompi__UrlRetorno}/#/portal/pagos?pago=<ref>`). 404 factura de otro acudiente; 422 empresa sin pasarela activa, factura anulada o mes sin saldo. |
+| `POST /portal/pagos/{referencia}/verificacion {idTransaccion}` | acudiente dueño | Consulta la transacción en Wompi con la llave de la empresa y la aplica si se aprobó → `PagoEnLineaDto`. 404 pago ajeno. |
+| `POST /pagos/wompi/eventos/{idEmpresa}` | anónimo | URL de eventos que cada empresa registra en su panel. Firma con **su** secreto de eventos (401 si no cuadra o no tiene pasarela); valor y moneda deben coincidir. |
+
+Al aprobarse, `ServicioPagosEnLinea` reclama el pago de forma atómica (`FechaAplicacion` nula → ahora, con
+`ExecuteUpdate`) para que webhook y verificación no creen dos recibos, y crea el recibo con `ServicioRecibos.CrearAsync`
+(medio `PAGO_EN_LINEA`, referencia = id de la transacción): primero `MESES` con los meses elegidos y, si alguno ya se
+pagó por otro lado, `SALDO` (abono a los más antiguos). Si tampoco hay saldo, queda APROBADO sin recibo con `detalle` y
+la campana avisa (`pago-en-linea-sin-aplicar:{id}`, CRITICA). Una factura con pagos en línea y un recibo creado por uno
+no se eliminan (409; se anulan). Tabla `pagos_en_linea` (referencia única, snapshots de factura/acudiente/estudiante,
+periodos, valor en centavos, estado PENDIENTE/APROBADO/RECHAZADO/ANULADO/ERROR, ambiente, transacción, método,
+`id_recibo`, `fecha_aplicacion`, `detalle`). `GET /portal` devuelve `pagosEnLinea` (plan + pasarela activa).
 
 ## Vehículos: novedades y gastos (migración `NovedadesYGastosVehiculo`)
 

@@ -35,7 +35,8 @@ public enum EstadoNovedadVehiculo { Pendiente, EnProceso, Resuelta }
 
 // Finanzas
 public enum EstadoFactura { Vigente, Anulada }
-public enum MetodoPago { Efectivo, Transferencia, Nequi, Daviplata, Tarjeta }
+/// <summary><c>PagoEnLinea</c>: lo registra el servidor cuando la pasarela de la empresa (Wompi) aprueba un pago del acudiente.</summary>
+public enum MetodoPago { Efectivo, Transferencia, Nequi, Daviplata, Tarjeta, PagoEnLinea }
 public enum EstadoPago { Vigente, Anulado }
 public enum EstadoCotizacion { Pendiente, Aprobada, Rechazada }
 public enum CanalEnvio { Whatsapp, Email }
@@ -74,6 +75,8 @@ public enum PeriodoPago { Mensual, Anual }
 public enum ComienzoRegistro { Prueba, Gratis, Pagar }
 /// <summary>Estado de un pago en línea (Wompi: PENDING, APPROVED, DECLINED, VOIDED, ERROR).</summary>
 public enum EstadoPagoSuscripcion { Pendiente, Aprobado, Rechazado, Anulado, Error }
+/// <summary>Pago en línea de un acudiente a su empresa (mismos estados que Wompi).</summary>
+public enum EstadoPagoEnLinea { Pendiente, Aprobado, Rechazado, Anulado, Error }
 /// <summary>Descuento de un código promocional: PORCENTAJE (1–100 % del primer mes) o VALOR_FIJO (pesos, máximo un mes).</summary>
 public enum TipoDescuento { Porcentaje, ValorFijo }
 /// <summary>A quién aplica un código: TODAS las empresas, solo las EMPRESAS elegidas o la PRIMERA_COMPRA (nunca han pagado un plan).</summary>

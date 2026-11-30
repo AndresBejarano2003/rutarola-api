@@ -359,6 +359,10 @@ public class ServicioFacturas(IBaseDatos db, Configuracion.ParametrosEmpresa par
         {
             return $"No se puede eliminar: tiene {recibos} recibo(s) de pago. Anúlala para conservar el historial.";
         }
+        if (await Db.PagosEnLinea.AnyAsync(p => p.IdFactura == id, ct))
+        {
+            return "No se puede eliminar: tiene pagos en línea de su acudiente. Anúlala para conservar el historial.";
+        }
         return await Db.ProgramacionesCobro.AnyAsync(p => p.IdFactura == id, ct)
             ? "No se puede eliminar: tiene una programación de facturación. Elimina primero la programación o anula la factura."
             : null;

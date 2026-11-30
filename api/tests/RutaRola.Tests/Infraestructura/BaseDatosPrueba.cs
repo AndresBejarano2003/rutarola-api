@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using RutaRola.Application.Comun;
@@ -58,6 +59,9 @@ public sealed class BaseDatosPrueba : IAsyncLifetime
         // Webhook de WhatsApp (Meta): firma y verificación; el canal sigue simulado.
         web.UseSetting("Whatsapp:Meta:SecretoApp", SecretoAppWhatsapp);
         web.UseSetting("Whatsapp:Meta:TokenVerificacion", TokenVerificacionWhatsapp);
+        // Secretos de las pasarelas de las empresas cifrados con una clave de prueba; Wompi simulado.
+        web.UseSetting("Cifrado:Clave", Convert.ToBase64String(Enumerable.Range(1, 32).Select(i => (byte)i).ToArray()));
+        web.ConfigureTestServices(s => s.AddSingleton<RutaRola.Application.Suscripciones.IPasarelaPagos, PasarelaPrueba>());
     }
 
     public const string SecretoAppWhatsapp = "secreto_app_prueba";

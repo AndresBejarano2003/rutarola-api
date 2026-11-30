@@ -176,6 +176,18 @@ public class GeneradorNotificaciones(
                 "/finanzas/recibos", "Ver recibos", r.FechaCreacion));
         }
 
+        // Pagos en línea aprobados por Wompi que no se pudieron aplicar a la factura (el dinero ya llegó a la empresa)
+        var sinAplicar = await db.PagosEnLinea.AsNoTracking()
+            .Where(p => p.Estado == EstadoPagoEnLinea.Aprobado && p.IdRecibo == null && p.FechaCreacion >= desde).ToListAsync(ct);
+        foreach (var p in sinAplicar)
+        {
+            resultado.Add(new($"pago-en-linea-sin-aplicar:{p.Id}", CategoriaNotificacion.Pagos, NivelNotificacion.Critica,
+                $"Pago en línea sin aplicar · {p.Referencia}",
+                $"{p.NombreAcudiente} pagó {Cobro.Pesos(p.ValorCentavos / 100m)} en línea por {p.NombreEstudiante} (factura {p.NumeroFactura}), " +
+                $"pero no se pudo registrar el recibo: {p.Detalle}. Regístralo a mano o devuelve el dinero desde Wompi.",
+                "/finanzas/pagos-en-linea", "Ver pagos en línea", p.FechaCreacion));
+        }
+
         // Novedades del vehículo reportadas por el conductor o la monitora (las que siguen abiertas)
         var novedades = await db.NovedadesVehiculo.AsNoTracking().Include(n => n.Vehiculo)
             .Where(n => n.IdEmpleado != null && n.Estado != EstadoNovedadVehiculo.Resuelta && n.FechaCreacion >= desde).ToListAsync(ct);
@@ -381,6 +393,7 @@ public class GeneradorNotificaciones(
         MetodoPago.Transferencia => "Transferencia bancaria",
         MetodoPago.Nequi => "Nequi",
         MetodoPago.Daviplata => "Daviplata",
+        MetodoPago.PagoEnLinea => "Pago en línea (Wompi)",
         _ => "Tarjeta débito/crédito",
     };
 

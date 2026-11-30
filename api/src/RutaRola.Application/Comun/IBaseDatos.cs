@@ -46,6 +46,8 @@ public interface IBaseDatos
     DbSet<FacturaDetalle> FacturasDetalle { get; }
     DbSet<PagoDetalle> PagosDetalle { get; }
     DbSet<Pago> Pagos { get; }
+    DbSet<PasarelaPagoEmpresa> PasarelasPago { get; }
+    DbSet<PagoEnLinea> PagosEnLinea { get; }
     DbSet<Cotizacion> Cotizaciones { get; }
     DbSet<CotizacionEstudiante> CotizacionesEstudiantes { get; }
     DbSet<Gasto> Gastos { get; }

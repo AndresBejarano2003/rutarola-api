@@ -1,3 +1,4 @@
+using RutaRola.Application.Comun;
 using Microsoft.AspNetCore.Mvc;
 using RutaRola.Api.Seguridad;
 using RutaRola.Application.Finanzas;
@@ -76,4 +77,14 @@ public class TableroController(ServicioTablero servicio) : ControladorApi
 {
     [HttpGet]
     public Task<TableroDto> Obtener(CancellationToken ct) => servicio.ObtenerAsync(ct);
+}
+
+/// <summary>Pagos en línea de los acudientes (<c>finanzas/pagos-en-linea/pagos-en-linea-http.ts</c>), solo lectura.</summary>
+[Route("api/v1/pagos-en-linea")]
+[RequierePermiso(Permisos.PagosLeer)]
+public class PagosEnLineaController(ServicioPagosEnLinea servicio) : ControladorApi
+{
+    [HttpGet]
+    public Task<ListaPaginada<PagoEnLineaDto>> Listar([FromQuery] FiltrosPagoEnLinea filtros, [FromQuery] Paginacion paginacion, CancellationToken ct) =>
+        servicio.ListarAsync(filtros, paginacion, ct);
 }
