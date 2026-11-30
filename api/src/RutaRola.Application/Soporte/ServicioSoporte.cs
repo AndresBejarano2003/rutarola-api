@@ -203,7 +203,7 @@ public class ServicioSoporte(IBaseDatos db, IContextoUsuario contexto, AvisosSop
                 Enlace = Texto.Opcional(s.Enlace), Motivo = s.Motivo!.Trim(), NombreOrganizador = nombre, FechaCreacion = Ahora,
             };
             t.Reuniones.Add(reunion);
-            var detalle = $"{Modalidad(reunion.Modalidad)} el {fecha:yyyy-MM-dd HH:mm} UTC ({reunion.DuracionMinutos} min): {reunion.Motivo}"
+            var detalle = $"{Modalidad(reunion.Modalidad)} el {Fechas.FechaHora(fecha)} (hora de Colombia, {reunion.DuracionMinutos} min): {reunion.Motivo}"
                 + (reunion.Enlace is { } e ? $" · {e}" : "");
             Evento(t, TipoEventoTicket.Reunion, null, null, $"Reunión programada: {detalle}", false, true, nombre);
             return new Aviso(true, "Te agendamos una reunión", detalle);
@@ -221,7 +221,7 @@ public class ServicioSoporte(IBaseDatos db, IContextoUsuario contexto, AvisosSop
             reunion.Notas = s.Notas!.Trim();
             var realizada = reunion.Estado == EstadoReunion.Realizada;
             Evento(t, TipoEventoTicket.Reunion, null, null,
-                $"{(realizada ? "Reunión realizada" : "Reunión cancelada")} ({reunion.Fecha:yyyy-MM-dd HH:mm} UTC): {reunion.Notas}", false, true, nombre);
+                $"{(realizada ? "Reunión realizada" : "Reunión cancelada")} ({Fechas.FechaHora(reunion.Fecha)}, hora de Colombia): {reunion.Notas}", false, true, nombre);
             return new Aviso(true, realizada ? "Resumen de la reunión" : "Se canceló la reunión", reunion.Notas);
         }, ct);
 

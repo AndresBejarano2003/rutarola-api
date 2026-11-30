@@ -15,6 +15,17 @@ public static class Fechas
     /// <summary><c>5 nov 2026</c>, como <c>fechaCorta</c> del frontend.</summary>
     public static string Corta(DateOnly fecha) => $"{fecha.Day} {Meses[fecha.Month - 1]} {fecha.Year}";
 
+    /// <summary>
+    /// Momento UTC en hora de Colombia para correos y textos: <c>2 dic 2026, 12:04 a. m.</c> (como <c>fecha … 'short'</c> del
+    /// frontend con <c>es-CO</c>), sin depender de la cultura del servidor.
+    /// </summary>
+    public static string FechaHora(DateTime utc)
+    {
+        var local = DateTime.SpecifyKind(utc, DateTimeKind.Utc).Add(DesfaseColombia);
+        var hora = local.Hour % 12 == 0 ? 12 : local.Hour % 12;
+        return $"{Corta(DateOnly.FromDateTime(local))}, {hora}:{local.Minute:00} {(local.Hour < 12 ? "a. m." : "p. m.")}";
+    }
+
     /// <summary><c>nov 2026</c>, como <c>nombrePeriodo</c> corto del frontend.</summary>
     public static string MesCorto(DateOnly periodo) => $"{Meses[periodo.Month - 1]} {periodo.Year}";
 }

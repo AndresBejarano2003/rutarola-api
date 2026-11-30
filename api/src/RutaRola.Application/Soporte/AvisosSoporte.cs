@@ -53,7 +53,7 @@ public class AvisosSoporte(
             $"Hola, {t.NombreSolicitante}.",
             "",
             $"Recibimos tu solicitud {t.Numero} ({ReglasTicket.Nombre(t.Tipo).ToLowerInvariant()}, prioridad {ReglasTicket.Nombre(t.Prioridad).ToLowerInvariant()}).",
-            $"Nuestro objetivo es resolverla antes del {t.FechaObjetivo:yyyy-MM-dd HH:mm} (UTC). Te avisaremos por este medio y en la campana de RutaRola en cada avance.",
+            $"Nuestro objetivo es resolverla antes del {Fechas.FechaHora(t.FechaObjetivo)} (hora de Colombia). Te avisaremos por este medio y en la campana de RutaRola en cada avance.",
             "",
             $"Sigue su avance: {EnlaceEmpresa(t.Id)}"), conCampana: false, ct);
     }
