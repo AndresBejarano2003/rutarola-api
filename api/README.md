@@ -93,7 +93,11 @@ dotnet run --project src/RutaRola.Api -- migrar
 | `Jwt__SegundosGraciaRotacion` | — | Gracia (30 s) para dos renovaciones simultáneas del mismo refresh (p. ej. dos pestañas). |
 | `Seguridad__IntentosAutenticacionPorMinuto` | — | Límite por IP para `/auth/login` y `/auth/refresh` (10). |
 | `Procesos__Habilitado`, `Procesos__IntervaloMinutos` | — | Proceso de cobros y notificaciones (`true`, cada 15 min). Con varias instancias, habilitarlo en **una sola**. |
-| `Mensajeria__Whatsapp` | — | `Deshabilitado` (por defecto: no se envía ni se registra nada) o `Simulado` (desarrollo y demo: queda como entregado sin salir del servidor). Aún no hay proveedor real de WhatsApp. |
+| `Mensajeria__Whatsapp` | — | `Deshabilitado` (por defecto: no se envía ni se registra nada), `Simulado` (desarrollo y demo: queda como entregado sin salir del servidor) o `Meta` (WhatsApp Cloud API: solo plantillas aprobadas). Si falta un ajuste de Meta, el canal queda deshabilitado y se registra un error. |
+| `Whatsapp__Meta__IdTelefono`, `Whatsapp__Meta__IdCuenta` | con `Meta` | "Identificador del número de teléfono" y "de la cuenta de WhatsApp Business" (WhatsApp Manager › Configuración de la API). |
+| `Whatsapp__Meta__Token` | con `Meta` | Token **permanente** de un usuario del sistema (Business Manager) con `whatsapp_business_messaging` y `whatsapp_business_management`. |
+| `Whatsapp__Meta__SecretoApp`, `Whatsapp__Meta__TokenVerificacion` | webhook | Clave secreta de la app de Meta (firma `X-Hub-Signature-256`) y el texto de verificación que se escribe al registrar la URL del webhook. |
+| `Whatsapp__Meta__VersionApi` | — | Versión del Graph API (`v23.0`). |
 | `Mensajeria__Correo` | — | `Deshabilitado`, `Simulado`, `Brevo` (API HTTPS, la de producción: el plan gratis de Render bloquea los puertos SMTP) o `Smtp`. Si falta un ajuste del proveedor elegido, el canal queda deshabilitado y se registra un error. |
 | `Correo__Remitente`, `Correo__NombreRemitente` | con correo real | Dirección verificada en el proveedor y nombre visible (`RutaRola`). |
 | `Correo__Brevo__ApiKey` | con `Brevo` | Llave API de Brevo (SMTP & API › API Keys). |
@@ -364,16 +368,26 @@ activa, en su propio scope con solo su `id_empresa`, envía los recordatorios de
 Recordatorio (`ServicioCobros`): programación activa de una factura vigente que cubre el mes en curso, cuota sin
 recibo, hoy entre `fecha límite − días previos` y la fecha límite; un envío por canal habilitado y mes
 (índice único `ix_envios_programacion_unico`, migración `Fase7Comunicacion`), con la plantilla EN USO y sus
-variables (`{acudiente}`, `{estudiante}`, `{factura}`, `{mes}`, `{valor}`, `{fecha_limite}`). Sin teléfono o correo,
+variables (`{empresa}`, `{acudiente}`, `{estudiante}`, `{factura}`, `{mes}`, `{valor}`, `{fecha_limite}`). Sin teléfono o correo,
 o si el proveedor falla, queda FALLIDO (no se reintenta ese mes; la campana lo avisa). Los WhatsApp quedan en
 `mensajes_whatsapp`. Los logs nunca incluyen el texto ni el destinatario.
 
 **Correo** (`CanalCorreoServidor`): `Mensajeria:Correo` = `Brevo` (`POST https://api.brevo.com/v3/smtp/email`) o
 `Smtp` (System.Net.Mail). Nunca se registran el destinatario ni el texto.
 
-**Pendiente:** el proveedor real de WhatsApp (WhatsApp Business): se conecta implementando `ICanalWhatsapp` en
-`Infrastructure/Mensajeria`. Tampoco hay aún avisos al acudiente de los
-eventos del recorrido (recogido, entregado, no asistió).
+**WhatsApp** (`CanalWhatsappServidor`, `Application/Comunicacion/WhatsappMeta.cs`): con `Mensajeria:Whatsapp` =
+`Meta` envía por la WhatsApp Cloud API (`POST https://graph.facebook.com/{version}/{IdTelefono}/messages`) SOLO
+plantillas aprobadas: la plantilla EN USO de la programación guarda `plantilla_meta` + `idioma_meta` (migración
+`PlantillasWhatsappMeta`) y se envían sus parámetros **con nombre** (`parameter_name` = variable sin llaves) con los
+valores del cobro. Un mensaje sin plantilla queda FALLIDO con "El mensaje en uso no tiene una plantilla aprobada…".
+El número se normaliza a `57…` (`PlantillasWhatsapp.Telefono`). `GET /whatsapp/plantillas` (`programaciones.leer`)
+lista las aprobadas de la cuenta (`GET /{IdCuenta}/message_templates`, en caché 5 min) y marca `compatible` = parámetros
+con nombre y solo variables de RutaRola en el cuerpo. Webhook (`AllowAnonymous`), registrado en la app de Meta
+(WhatsApp › Configuración, campo `messages`): `GET /api/v1/whatsapp/eventos` responde el `hub.challenge` si
+`hub.verify_token` = `Whatsapp:Meta:TokenVerificacion`; `POST` verifica `X-Hub-Signature-256` (HMAC SHA256 con
+`Whatsapp:Meta:SecretoApp`, 401 si no) y actualiza `mensajes_whatsapp.estado` por `id_externo` (índice) en modo
+sistema: ENVIADO → ENTREGADO → LEIDO, FALLIDO con el motivo; nunca retrocede y no guarda textos entrantes.
+**Pendiente:** avisos al acudiente de los eventos del recorrido (recogido, entregado, no asistió).
 
 ## Soporte (tickets)
 
@@ -468,9 +482,10 @@ cronograma de la operación…".
 | `GET/PUT /configuracion/documentos` | configuración | Formato de los PDF (`formatos_documentos`, uno por empresa): logo ≤ 400 000 caracteres, nombre comercial, eslogan, contacto, color `#RRGGBB`, pie y notas por documento. |
 | `GET/PUT /empresas/actual/tema` | configuración | `OSCURO`/`CLARO` (`empresas.tema`), viaja en `sesion.empresa.tema`. |
 
-**Estado actual: Wompi y Brevo PAUSADOS.** `render.yaml` deja `Mensajeria__Correo=Simulado` y sin llaves de
-Wompi: `pagosEnLinea` = false, el frontend ofrece "Solicitar por Soporte" y la plataforma activa el plan en
-Empresas › Plan (`PUT /empresas/{id}/suscripcion`).
+**Estado (30 nov 2026):** en el servidor propio (Coolify) Wompi tiene llaves de **sandbox** (producción cuando Wompi
+apruebe el comercio), el correo sale por **Brevo** y WhatsApp espera la cuenta de Meta. Sin llaves de Wompi,
+`pagosEnLinea` = false, el frontend ofrece "Solicitar por Soporte" y la plataforma activa el plan en Empresas › Plan
+(`PUT /empresas/{id}/suscripcion`).
 
 **Configurar Wompi (cuando se active):** llaves del sandbox en las variables `Wompi__*` y, en el panel de Wompi (Desarrolladores ›
 URL de eventos), `https://api.rutarola.com/api/v1/pagos/wompi/eventos`.
@@ -516,7 +531,7 @@ Se aplicaron para que la BD sirva exactamente lo que usa el frontend:
    estos módulos por HTTP. Después: abonos y recibos de varios meses (`pagos_detalle`), retiros, cotizaciones por
    estudiante con meses y conversión a facturas, y gastos y novedades de vehículos.
 7. ✅ Comunicación: notificaciones generadas por el servidor (bandeja por usuario), proceso periódico de
-   recordatorios de cobro con registro de WhatsApp (canales simulados hasta conectar proveedor) y portal del
+   recordatorios de cobro con registro de WhatsApp (correo por Brevo; WhatsApp por la API de Meta) y portal del
    acudiente; datos demo con fechas históricas; el frontend usa notificaciones y portal por HTTP.
 8. ✅ Integración final: GPS desde la Ruta del día y mapas (administrador, historial, acudiente) sobre el hub,
    avisos por grupos de empleado/acudiente, retención GPS, parámetros de la empresa aplicados, cambio de

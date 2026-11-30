@@ -194,6 +194,10 @@ public class PlantillaMensaje
     public CanalEnvio Canal { get; set; }
     public string? Asunto { get; set; }
     public string Cuerpo { get; set; } = "";
+    /// <summary>WhatsApp con la API de Meta: nombre de la plantilla aprobada que se envía (el cuerpo es su texto).</summary>
+    public string? PlantillaMeta { get; set; }
+    /// <summary>Código de idioma de esa plantilla en Meta (<c>es</c>, <c>es_CO</c>…).</summary>
+    public string? IdiomaMeta { get; set; }
     public EstadoPlantilla Estado { get; set; } = EstadoPlantilla.Activo;
     public int Orden { get; set; }
     public List<PlantillaMensajeArchivo> Adjuntos { get; set; } = [];

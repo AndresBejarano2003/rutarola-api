@@ -7,8 +7,13 @@ using RutaRola.Domain.Finanzas;
 
 namespace RutaRola.Application.Finanzas;
 
-/// <summary>Mensaje de WhatsApp (solo <c>cuerpo</c>) o correo (<c>asunto</c>, <c>cuerpo</c>, hasta 3 adjuntos).</summary>
-public record PlantillaDto(Guid Id, string Asunto, string Cuerpo, IReadOnlyList<ArchivoAdjuntoDto> Adjuntos, EstadoPlantilla Estado);
+/// <summary>
+/// Mensaje de WhatsApp (<c>cuerpo</c>; con la API de Meta también <c>plantillaMeta</c> + <c>idiomaMeta</c>, y el cuerpo es
+/// el texto de esa plantilla) o correo (<c>asunto</c>, <c>cuerpo</c>, hasta 3 adjuntos).
+/// </summary>
+public record PlantillaDto(
+    Guid Id, string Asunto, string Cuerpo, IReadOnlyList<ArchivoAdjuntoDto> Adjuntos, EstadoPlantilla Estado, string PlantillaMeta = "",
+    string IdiomaMeta = "");
 
 public record ProgramacionDto(
     Guid Id, string Nombre, Guid FacturaId, string NumeroFactura, int DiaLimitePago, int DiasPrevios, bool Whatsapp,
@@ -16,7 +21,9 @@ public record ProgramacionDto(
     DateTime FechaCreacion, DateTime? FechaActualizacion);
 
 /// <summary><c>id</c>: el de una plantilla existente de esta programación (se conserva) o uno nuevo del navegador.</summary>
-public record SolicitudPlantilla(Guid? Id, string? Asunto, string? Cuerpo, IReadOnlyList<ArchivoAdjuntoDto>? Adjuntos, EstadoPlantilla? Estado);
+public record SolicitudPlantilla(
+    Guid? Id, string? Asunto, string? Cuerpo, IReadOnlyList<ArchivoAdjuntoDto>? Adjuntos, EstadoPlantilla? Estado, string? PlantillaMeta = null,
+    string? IdiomaMeta = null);
 
 public record SolicitudProgramacion(
     string? Nombre, Guid? FacturaId, int? DiaLimitePago, int? DiasPrevios, bool Whatsapp, IReadOnlyList<SolicitudPlantilla>? MensajesWhatsapp,
@@ -52,6 +59,15 @@ public class ValidadorSolicitudProgramacion : AbstractValidator<SolicitudProgram
         p.RuleFor(x => x.Cuerpo).NotEmpty().WithMessage("Escribe el mensaje.")
             .MaximumLength(1000).WithMessage("El mensaje admite máximo 1000 caracteres.");
         p.RuleFor(x => x.Estado).NotNull().WithMessage("Indica el estado del mensaje.");
+        if (!correo)
+        {
+            p.RuleFor(x => x.PlantillaMeta).Matches("^[a-z0-9_]{1,512}$").When(x => !string.IsNullOrEmpty(x.PlantillaMeta))
+                .WithMessage("El nombre de la plantilla de WhatsApp solo admite minúsculas, números y guion bajo.");
+            p.RuleFor(x => x.IdiomaMeta).NotEmpty().When(x => !string.IsNullOrEmpty(x.PlantillaMeta))
+                .WithMessage("Falta el idioma de la plantilla de WhatsApp.");
+            p.RuleFor(x => x.IdiomaMeta).Matches("^[a-z]{2,3}(_[A-Za-z]{2,4})?$").When(x => !string.IsNullOrEmpty(x.IdiomaMeta))
+                .WithMessage("El idioma de la plantilla de WhatsApp no es válido.");
+        }
         if (correo)
         {
             p.RuleFor(x => x.Asunto).NotEmpty().WithMessage("Escribe el asunto del correo.")
@@ -105,7 +121,9 @@ public class ServicioProgramaciones(IBaseDatos db, IContextoUsuario contexto)
     {
         IReadOnlyList<PlantillaDto> Plantillas(ProgramacionCobro p, CanalEnvio canal) => p.Plantillas
             .Where(x => x.Canal == canal).OrderBy(x => x.Orden)
-            .Select(x => new PlantillaDto(x.Id, x.Asunto ?? "", x.Cuerpo, x.Adjuntos.Select(a => Adjuntos.Dto(a.Archivo, detalle)).ToList(), x.Estado))
+            .Select(x => new PlantillaDto(
+                x.Id, x.Asunto ?? "", x.Cuerpo, x.Adjuntos.Select(a => Adjuntos.Dto(a.Archivo, detalle)).ToList(), x.Estado, x.PlantillaMeta ?? "",
+                x.PlantillaMeta is null ? "" : x.IdiomaMeta ?? ""))
             .ToList();
         return Task.FromResult<IReadOnlyList<ProgramacionDto>>(registros.Select(p => new ProgramacionDto(
             p.Id, p.Nombre, p.IdFactura, p.Factura.NumeroFactura, p.DiaLimitePago, p.DiasPrevios, p.Whatsapp, Plantillas(p, CanalEnvio.Whatsapp),
@@ -180,6 +198,8 @@ public class ServicioProgramaciones(IBaseDatos db, IContextoUsuario contexto)
             }
             plantilla.Asunto = canal == CanalEnvio.Email ? Texto.Opcional(s.Asunto) : null;
             plantilla.Cuerpo = s.Cuerpo!.Trim();
+            plantilla.PlantillaMeta = canal == CanalEnvio.Whatsapp ? Texto.Opcional(s.PlantillaMeta) : null;
+            plantilla.IdiomaMeta = plantilla.PlantillaMeta is null ? null : Texto.Opcional(s.IdiomaMeta);
             plantilla.Estado = s.Estado!.Value;
             plantilla.Orden = i + 1;
 

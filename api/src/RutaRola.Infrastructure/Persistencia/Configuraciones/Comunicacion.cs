@@ -31,6 +31,8 @@ internal class MensajeWhatsappConfig : IEntityTypeConfiguration<MensajeWhatsapp>
         b.Property(x => x.Id).HasColumnName("id_mensaje").ValueGeneratedNever();
         b.Property(x => x.Telefono).HasMaxLength(20);
         b.Property(x => x.IdExterno).HasMaxLength(100);
+        // El webhook de Meta actualiza el estado buscando por el id del mensaje (wamid).
+        b.HasIndex(x => x.IdExterno);
         b.HasOne(x => x.Acudiente).WithMany().HasForeignKey(x => x.IdAcudiente);
         b.HasOne(x => x.Estudiante).WithMany().HasForeignKey(x => x.IdEstudiante);
     }

@@ -1,4 +1,9 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging;
 using RutaRola.Application.Comunicacion;
 
@@ -8,8 +13,8 @@ namespace RutaRola.Infrastructure.Mensajeria;
 /// Modo de un canal (<c>Mensajeria:Whatsapp</c>, <c>Mensajeria:Correo</c>):
 /// <c>Deshabilitado</c> (por defecto: no se envía ni se registra nada), <c>Simulado</c> (desarrollo:
 /// registra el envío como entregado sin salir del servidor) y, solo para el correo, <c>Brevo</c> (API HTTPS
-/// de Brevo, sirve en hostings que bloquean SMTP como el plan gratuito de Render) o <c>Smtp</c>.
-/// WhatsApp Business se conecta implementando <see cref="ICanalWhatsapp"/>.
+/// de Brevo, sirve en hostings que bloquean SMTP como el plan gratuito de Render) o <c>Smtp</c>; solo para
+/// WhatsApp, <c>Meta</c> (WhatsApp Cloud API).
 /// </summary>
 public static class ModoCanal
 {
@@ -17,6 +22,7 @@ public static class ModoCanal
     public const string Simulado = "Simulado";
     public const string Brevo = "Brevo";
     public const string Smtp = "Smtp";
+    public const string Meta = "Meta";
 
     public static string Leer(IConfiguration configuracion, string canal, params string[] reales)
     {
@@ -28,16 +34,150 @@ public static class ModoCanal
     }
 }
 
-/// <summary>WhatsApp simulado o deshabilitado. Nunca registra el texto (lleva datos de menores).</summary>
-internal sealed class CanalWhatsappServidor(IConfiguration configuracion, ILogger<CanalWhatsappServidor> logger) : ICanalWhatsapp
+/// <summary>
+/// WhatsApp: deshabilitado, simulado (texto libre, no sale del servidor) o <c>Meta</c> (WhatsApp Cloud API con
+/// <see cref="OpcionesWhatsappMeta"/>: solo plantillas aprobadas, con parámetros con nombre). Si falta la configuración
+/// de Meta queda deshabilitado y lo dice en el log al arrancar. Nunca registra el texto ni el teléfono (datos de menores).
+/// </summary>
+internal sealed class CanalWhatsappServidor : ICanalWhatsapp, IDisposable
 {
-    public bool Habilitado { get; } = ModoCanal.Leer(configuracion, "Whatsapp") == ModoCanal.Simulado;
+    private static readonly TimeSpan VigenciaPlantillas = TimeSpan.FromMinutes(5);
 
-    public Task<ResultadoEnvio> EnviarAsync(string telefono, string mensaje, CancellationToken ct)
+    private readonly ILogger<CanalWhatsappServidor> logger;
+    private readonly OpcionesWhatsappMeta meta;
+    private readonly string modo;
+    private readonly HttpClient http = new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10) })
     {
-        logger.LogInformation("WhatsApp simulado: mensaje de {Caracteres} caracteres", mensaje.Length);
-        return Task.FromResult(new ResultadoEnvio(true, "Entregado (simulado, sin proveedor configurado)", $"simulado-{Guid.CreateVersion7()}"));
+        Timeout = TimeSpan.FromSeconds(20),
+    };
+    private sealed record Cache(DateTime Hasta, PlantillasWhatsappDisponiblesDto Lista);
+    private volatile Cache? cache;
+
+    public CanalWhatsappServidor(IConfiguration configuracion, IOptions<OpcionesWhatsappMeta> opciones, ILogger<CanalWhatsappServidor> logger)
+    {
+        this.logger = logger;
+        meta = opciones.Value;
+        modo = ModoCanal.Leer(configuracion, "Whatsapp", ModoCanal.Meta);
+        if (modo == ModoCanal.Meta && meta.Falta() is { } falta)
+        {
+            logger.LogError("WhatsApp Meta sin configurar ({Falta}): no se enviarán mensajes de WhatsApp", falta);
+            modo = ModoCanal.Deshabilitado;
+        }
     }
+
+    public bool Habilitado => modo != ModoCanal.Deshabilitado;
+    public bool UsaPlantillas => modo == ModoCanal.Meta;
+
+    public async Task<ResultadoEnvio> EnviarAsync(MensajeSaliente mensaje, CancellationToken ct)
+    {
+        if (modo != ModoCanal.Meta)
+        {
+            logger.LogInformation("WhatsApp simulado: mensaje de {Caracteres} caracteres", mensaje.Texto.Length);
+            return new ResultadoEnvio(true, "Entregado (simulado, sin proveedor configurado)", $"simulado-{Guid.CreateVersion7()}");
+        }
+        if (PlantillasWhatsapp.Telefono(mensaje.Telefono) is not { } numero)
+        {
+            return new ResultadoEnvio(false, "El teléfono del acudiente no es un celular válido para WhatsApp.");
+        }
+        var plantillas = await PlantillasAsync(ct);
+        var plantilla = plantillas.Plantillas.FirstOrDefault(p => p.Nombre == mensaje.Plantilla && p.Idioma == mensaje.Idioma);
+        // Sin la lista (Meta no respondió) se envían todas las variables; Meta rechaza si no coinciden.
+        var nombres = plantilla?.Variables ?? (plantillas.Error.Length > 0 ? PlantillasWhatsapp.Variables : []);
+        if (plantilla is null && plantillas.Error.Length == 0)
+        {
+            return new ResultadoEnvio(false, $"La plantilla de WhatsApp \"{mensaje.Plantilla}\" ya no está aprobada en Meta. Elige otra en la programación.");
+        }
+        var parametros = nombres.Select(n => new
+        {
+            type = "text",
+            parameter_name = n,
+            // Meta no acepta parámetros vacíos, saltos de línea ni más de 4 espacios seguidos.
+            text = Limpiar(mensaje.Parametros.GetValueOrDefault(n) ?? ""),
+        }).ToList();
+        var cuerpo = new
+        {
+            messaging_product = "whatsapp",
+            recipient_type = "individual",
+            to = numero,
+            type = "template",
+            template = new
+            {
+                name = mensaje.Plantilla,
+                language = new { code = mensaje.Idioma },
+                components = parametros.Count == 0 ? [] : new object[] { new { type = "body", parameters = parametros } },
+            },
+        };
+        using var solicitud = new HttpRequestMessage(HttpMethod.Post, $"{meta.UrlApi}/{meta.IdTelefono}/messages")
+        {
+            Content = JsonContent.Create(cuerpo),
+        };
+        solicitud.Headers.Authorization = new AuthenticationHeaderValue("Bearer", meta.Token);
+        using var respuesta = await http.SendAsync(solicitud, ct);
+        using var json = JsonDocument.Parse(await respuesta.Content.ReadAsStringAsync(ct) is { Length: > 0 } t ? t : "{}");
+        if (respuesta.IsSuccessStatusCode
+            && json.RootElement.TryGetProperty("messages", out var mensajes) && mensajes.ValueKind == JsonValueKind.Array
+            && mensajes.EnumerateArray().FirstOrDefault() is { ValueKind: JsonValueKind.Object } primero
+            && primero.TryGetProperty("id", out var id))
+        {
+            return new ResultadoEnvio(true, "Enviado a WhatsApp.", id.GetString());
+        }
+        var (codigo, detalle) = ErrorMeta(json.RootElement);
+        logger.LogWarning("WhatsApp Meta rechazó un mensaje: {Estado} código {Codigo}", (int)respuesta.StatusCode, codigo);
+        return new ResultadoEnvio(false, PlantillasWhatsapp.DetalleError(codigo, detalle));
+    }
+
+    public async Task<PlantillasWhatsappDisponiblesDto> PlantillasAsync(CancellationToken ct)
+    {
+        if (modo != ModoCanal.Meta) return new(modo.ToUpperInvariant(), [], "");
+        if (cache is { } c && c.Hasta > DateTime.UtcNow) return c.Lista;
+        try
+        {
+            var lista = new List<PlantillaWhatsappDto>();
+            string? url = $"{meta.UrlApi}/{meta.IdCuenta}/message_templates?fields=name,language,status,category,components,parameter_format&limit=100";
+            for (var paginas = 0; url is not null && paginas < 10; paginas++)
+            {
+                using var solicitud = new HttpRequestMessage(HttpMethod.Get, url);
+                solicitud.Headers.Authorization = new AuthenticationHeaderValue("Bearer", meta.Token);
+                using var respuesta = await http.SendAsync(solicitud, ct);
+                using var json = JsonDocument.Parse(await respuesta.Content.ReadAsStringAsync(ct));
+                if (!respuesta.IsSuccessStatusCode)
+                {
+                    var (codigo, detalle) = ErrorMeta(json.RootElement);
+                    logger.LogWarning("WhatsApp Meta no listó las plantillas: código {Codigo}", codigo);
+                    return new("META", [], PlantillasWhatsapp.DetalleError(codigo, detalle));
+                }
+                if (json.RootElement.TryGetProperty("data", out var datos) && datos.ValueKind == JsonValueKind.Array)
+                {
+                    lista.AddRange(datos.EnumerateArray().Select(PlantillasWhatsapp.Analizar).OfType<PlantillaWhatsappDto>());
+                }
+                url = json.RootElement.TryGetProperty("paging", out var paginacion) && paginacion.TryGetProperty("next", out var siguiente)
+                    ? siguiente.GetString()
+                    : null;
+            }
+            var resultado = new PlantillasWhatsappDisponiblesDto("META", lista.OrderBy(p => p.Nombre).ThenBy(p => p.Idioma).ToList(), "");
+            cache = new Cache(DateTime.UtcNow + VigenciaPlantillas, resultado);
+            return resultado;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            logger.LogWarning(ex, "WhatsApp Meta no respondió al listar las plantillas");
+            return new("META", [], "WhatsApp (Meta) no respondió. Intenta de nuevo en unos minutos.");
+        }
+    }
+
+    private static string Limpiar(string texto)
+    {
+        var limpio = Regex.Replace(texto.Replace('\n', ' ').Replace('\t', ' '), " {4,}", "   ").Trim();
+        return limpio.Length == 0 ? "-" : limpio;
+    }
+
+    private static (int Codigo, string Detalle) ErrorMeta(JsonElement raiz) =>
+        raiz.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.Object
+            ? (e.TryGetProperty("code", out var c) && c.TryGetInt32(out var n) ? n : 0,
+                e.TryGetProperty("message", out var m) ? m.GetString() ?? "" : "")
+            : (0, "sin respuesta");
+
+    public void Dispose() => http.Dispose();
 }
 
 /// <summary>

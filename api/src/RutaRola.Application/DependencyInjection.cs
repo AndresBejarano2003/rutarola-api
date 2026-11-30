@@ -47,6 +47,7 @@ public static class DependencyInjection
         services.AddScoped<ServicioCobros>();
         services.AddScoped<ServicioPortal>();
         services.AddScoped<ServicioMensajesWhatsapp>();
+        services.AddScoped<ServicioEventosWhatsapp>();
         services.AddScoped<Soporte.AvisosSoporte>();
         services.AddScoped<Soporte.ServicioSoporte>();
         services.AddScoped<Suscripciones.ServicioSuscripcion>();

@@ -138,6 +138,9 @@ namespace RutaRola.Infrastructure.Persistencia.Migraciones
                     b.HasIndex("IdEstudiante")
                         .HasDatabaseName("ix_mensajes_whatsapp_id_estudiante");
 
+                    b.HasIndex("IdExterno")
+                        .HasDatabaseName("ix_mensajes_whatsapp_id_externo");
+
                     b.ToTable("mensajes_whatsapp", (string)null);
                 });
 
@@ -847,9 +850,19 @@ namespace RutaRola.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("uuid")
                         .HasColumnName("id_programacion");
 
+                    b.Property<string>("IdiomaMeta")
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)")
+                        .HasColumnName("idioma_meta");
+
                     b.Property<int>("Orden")
                         .HasColumnType("integer")
                         .HasColumnName("orden");
+
+                    b.Property<string>("PlantillaMeta")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("plantilla_meta");
 
                     b.HasKey("Id")
                         .HasName("pk_plantillas_mensaje");

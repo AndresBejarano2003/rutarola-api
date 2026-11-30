@@ -35,6 +35,8 @@ public static class Servicios
             .Bind(builder.Configuration.GetSection(RutaRola.Application.Soporte.OpcionesSoporte.Seccion));
         services.AddOptions<RutaRola.Application.Suscripciones.OpcionesWompi>()
             .Bind(builder.Configuration.GetSection(RutaRola.Application.Suscripciones.OpcionesWompi.Seccion));
+        services.AddOptions<RutaRola.Application.Comunicacion.OpcionesWhatsappMeta>()
+            .Bind(builder.Configuration.GetSection(RutaRola.Application.Comunicacion.OpcionesWhatsappMeta.Seccion));
         services.AgregarSeguridad(builder.Configuration);
 
         services.AddControllers(o =>

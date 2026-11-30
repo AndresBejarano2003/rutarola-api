@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RutaRola.Api.Seguridad;
 using RutaRola.Application.Comun;
@@ -92,4 +93,41 @@ public class MensajesWhatsappController(ServicioMensajesWhatsapp servicio) : Con
     public Task<ListaPaginada<MensajeWhatsappDto>> Listar(
         [FromQuery] FiltrosMensajeWhatsapp filtros, [FromQuery] Paginacion paginacion, CancellationToken ct) =>
         servicio.ListarAsync(filtros, paginacion, ct);
+}
+
+/// <summary>
+/// Plantillas aprobadas en WhatsApp Manager para elegir el mensaje de WhatsApp de una programación
+/// (<c>finanzas/programacion/plantillas-whatsapp-http.ts</c>). <c>modo</c> META = solo plantillas; SIMULADO/DESHABILITADO = texto libre.
+/// </summary>
+[Route("api/v1/whatsapp")]
+public class WhatsappController(ICanalWhatsapp canal, ServicioEventosWhatsapp eventos) : ControladorApi
+{
+    [HttpGet("plantillas")]
+    [RequierePermiso(Permisos.ProgramacionesLeer)]
+    public Task<PlantillasWhatsappDisponiblesDto> Plantillas(CancellationToken ct) => canal.PlantillasAsync(ct);
+
+    /// <summary>Verificación de la URL del webhook en la app de Meta (WhatsApp › Configuración): responde el <c>hub.challenge</c>.</summary>
+    [HttpGet("eventos")]
+    [AllowAnonymous]
+    public IActionResult Verificar(
+        [FromQuery(Name = "hub.mode")] string? modo, [FromQuery(Name = "hub.verify_token")] string? token,
+        [FromQuery(Name = "hub.challenge")] string? reto) =>
+        eventos.Verificar(modo, token, reto) is { } respuesta ? Content(respuesta, "text/plain") : Forbid();
+
+    /// <summary>Estados de los mensajes (entregado, leído, fallido). Firma <c>X-Hub-Signature-256</c> con la clave secreta de la app; 401 si no coincide.</summary>
+    [HttpPost("eventos")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Evento(CancellationToken ct)
+    {
+        using var memoria = new MemoryStream();
+        await Request.Body.CopyToAsync(memoria, ct);
+        try
+        {
+            return await eventos.ProcesarAsync(memoria.ToArray(), Request.Headers["X-Hub-Signature-256"].FirstOrDefault(), ct) ? Ok() : Unauthorized();
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return BadRequest();
+        }
+    }
 }

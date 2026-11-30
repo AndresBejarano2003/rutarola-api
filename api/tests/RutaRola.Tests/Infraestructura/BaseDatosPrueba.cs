@@ -55,7 +55,13 @@ public sealed class BaseDatosPrueba : IAsyncLifetime
         web.UseSetting("Wompi:LlavePublica", "pub_test_prueba");
         web.UseSetting("Wompi:SecretoIntegridad", SecretoIntegridadWompi);
         web.UseSetting("Wompi:SecretoEventos", SecretoEventosWompi);
+        // Webhook de WhatsApp (Meta): firma y verificación; el canal sigue simulado.
+        web.UseSetting("Whatsapp:Meta:SecretoApp", SecretoAppWhatsapp);
+        web.UseSetting("Whatsapp:Meta:TokenVerificacion", TokenVerificacionWhatsapp);
     }
+
+    public const string SecretoAppWhatsapp = "secreto_app_prueba";
+    public const string TokenVerificacionWhatsapp = "verificacion_prueba";
 
     public const string SecretoIntegridadWompi = "test_integrity_prueba";
     public const string SecretoEventosWompi = "test_events_prueba";

@@ -14,13 +14,35 @@ public record ResultadoEnvio(bool Exito, string Detalle, string? IdExterno = nul
 public record AdjuntoCorreo(string Nombre, string Tipo, byte[] Contenido);
 
 /// <summary>
-/// Canal de WhatsApp (WhatsApp Business u otro proveedor). <see cref="Habilitado"/> = false: el proceso de
-/// cobro no envía por este canal ni deja registro, así que los recordatorios salen cuando se configure.
+/// Mensaje de WhatsApp a enviar. <see cref="Plantilla"/> = nombre de la plantilla aprobada en Meta (con
+/// <see cref="Idioma"/>); los <see cref="Parametros"/> son las variables sin llaves (<c>acudiente</c>, <c>mes</c>…) y
+/// llenan los parámetros con nombre de la plantilla. <see cref="Texto"/> = el mensaje ya armado (registro y modo simulado).
+/// </summary>
+public record MensajeSaliente(
+    string Telefono, string Texto, string? Plantilla, string? Idioma, IReadOnlyDictionary<string, string> Parametros);
+
+/// <summary>
+/// Plantilla aprobada en WhatsApp Manager. <see cref="Compatible"/> = usa parámetros CON NOMBRE y solo variables de
+/// RutaRola (<see cref="PlantillasWhatsapp.Variables"/>) en el cuerpo; si no, <see cref="Motivo"/> dice por qué.
+/// </summary>
+public record PlantillaWhatsappDto(
+    string Nombre, string Idioma, string Categoria, string Texto, IReadOnlyList<string> Variables, bool Compatible, string Motivo);
+
+/// <summary><c>Modo</c>: META (plantillas de Meta), SIMULADO (texto libre, no sale del servidor) o DESHABILITADO.</summary>
+public record PlantillasWhatsappDisponiblesDto(string Modo, IReadOnlyList<PlantillaWhatsappDto> Plantillas, string Error);
+
+/// <summary>
+/// Canal de WhatsApp. <see cref="Habilitado"/> = false: el proceso de cobro no envía por este canal ni deja registro,
+/// así que los recordatorios salen cuando se configure. Con <see cref="UsaPlantillas"/> (API de Meta) solo se envían
+/// plantillas aprobadas: un mensaje sin <see cref="MensajeSaliente.Plantilla"/> falla con un detalle claro.
 /// </summary>
 public interface ICanalWhatsapp
 {
     bool Habilitado { get; }
-    Task<ResultadoEnvio> EnviarAsync(string telefono, string mensaje, CancellationToken ct);
+    bool UsaPlantillas { get; }
+    Task<ResultadoEnvio> EnviarAsync(MensajeSaliente mensaje, CancellationToken ct);
+    /// <summary>Plantillas aprobadas de la cuenta (vacío si el canal no usa plantillas).</summary>
+    Task<PlantillasWhatsappDisponiblesDto> PlantillasAsync(CancellationToken ct);
 }
 
 /// <summary>Canal de correo (SMTP o un servicio de correo). Mismo criterio que <see cref="ICanalWhatsapp"/>.</summary>
@@ -39,7 +61,8 @@ public interface ICanalCorreo
 /// <c>mensajes_whatsapp</c>.
 /// </summary>
 public class ServicioCobros(
-    IBaseDatos db, ICanalWhatsapp whatsapp, ICanalCorreo correo, TimeProvider reloj, Suscripciones.ServicioSuscripcion suscripcion)
+    IBaseDatos db, ICanalWhatsapp whatsapp, ICanalCorreo correo, TimeProvider reloj, Suscripciones.ServicioSuscripcion suscripcion,
+    IContextoUsuario contexto)
 {
     public async Task<int> EnviarRecordatoriosAsync(CancellationToken ct = default)
     {
@@ -65,6 +88,7 @@ public class ServicioCobros(
         var pagadas = programaciones
             .Where(p => ReglasCuotas.Cuotas(p.Factura, pagos.GetValueOrDefault(p.IdFactura) ?? []).FirstOrDefault(c => c.Periodo == periodo) is not { Pagada: false })
             .Select(p => p.IdFactura).ToHashSet();
+        var empresa = await NombreEmpresaAsync(ct);
         var idsProgramaciones = programaciones.Select(p => p.Id).ToList();
         var enviados = (await db.EnviosProgramacion.AsNoTracking()
             .Where(e => idsProgramaciones.Contains(e.IdProgramacion) && e.Periodo == periodo)
@@ -79,10 +103,10 @@ public class ServicioCobros(
             {
                 continue;
             }
-            var variables = Variables(p.Factura, periodo, limite);
+            var variables = Variables(p.Factura, periodo, limite, empresa);
             if (p.Whatsapp && whatsapp.Habilitado && !enviados.Contains((p.Id, CanalEnvio.Whatsapp)) && EnUso(p, CanalEnvio.Whatsapp) is { } w)
             {
-                await EnviarWhatsappAsync(p, periodo, Aplicar(w.Cuerpo, variables), ct);
+                await EnviarWhatsappAsync(p, periodo, w, variables, ct);
                 total++;
             }
             if (p.Email && correo.Habilitado && !enviados.Contains((p.Id, CanalEnvio.Email)) && EnUso(p, CanalEnvio.Email) is { } c)
@@ -97,9 +121,18 @@ public class ServicioCobros(
     private static PlantillaMensaje? EnUso(ProgramacionCobro p, CanalEnvio canal) =>
         p.Plantillas.FirstOrDefault(x => x.Canal == canal && x.Estado == EstadoPlantilla.EnUso);
 
-    /// <summary>Variables de <c>VARIABLES_MENSAJE</c> (<c>programacion.ts</c>).</summary>
-    public static IReadOnlyDictionary<string, string> Variables(Factura f, DateOnly periodo, DateOnly limite) => new Dictionary<string, string>
+    /// <summary>Nombre que ven los acudientes: el comercial de Documentos PDF o, si no lo hay, el de la empresa.</summary>
+    private async Task<string> NombreEmpresaAsync(CancellationToken ct)
     {
+        var comercial = await db.FormatosDocumentos.AsNoTracking().Select(f => f.NombreComercial).FirstOrDefaultAsync(ct);
+        if (!string.IsNullOrWhiteSpace(comercial)) return comercial.Trim();
+        return await db.Empresas.AsNoTracking().Where(e => e.Id == contexto.IdEmpresa).Select(e => e.Nombre).FirstOrDefaultAsync(ct) ?? "";
+    }
+
+    /// <summary>Variables de <c>VARIABLES_MENSAJE</c> (<c>programacion.ts</c>).</summary>
+    public static IReadOnlyDictionary<string, string> Variables(Factura f, DateOnly periodo, DateOnly limite, string empresa = "") => new Dictionary<string, string>
+    {
+        ["{empresa}"] = empresa,
         ["{acudiente}"] = f.NombreAcudiente,
         ["{estudiante}"] = f.NombreEstudiante,
         ["{factura}"] = f.NumeroFactura,
@@ -111,16 +144,22 @@ public class ServicioCobros(
     public static string Aplicar(string texto, IReadOnlyDictionary<string, string> variables) =>
         variables.Aggregate(texto, (t, v) => t.Replace(v.Key, v.Value, StringComparison.Ordinal));
 
-    private async Task EnviarWhatsappAsync(ProgramacionCobro p, DateOnly periodo, string mensaje, CancellationToken ct)
+    private async Task EnviarWhatsappAsync(
+        ProgramacionCobro p, DateOnly periodo, PlantillaMensaje plantilla, IReadOnlyDictionary<string, string> variables, CancellationToken ct)
     {
         var telefono = p.Factura.Acudiente.Telefono.Trim();
+        var texto = Aplicar(plantilla.Cuerpo, variables);
+        var parametros = variables.ToDictionary(v => v.Key.Trim('{', '}'), v => v.Value);
         var resultado = telefono.Length == 0
             ? new ResultadoEnvio(false, "El acudiente no tiene teléfono registrado.")
-            : await Intentar(() => whatsapp.EnviarAsync(telefono, mensaje, ct));
+            : whatsapp.UsaPlantillas && string.IsNullOrWhiteSpace(plantilla.PlantillaMeta)
+                ? new ResultadoEnvio(false, "El mensaje en uso no tiene una plantilla aprobada de WhatsApp. Elígela en la programación.")
+                : await Intentar(() => whatsapp.EnviarAsync(
+                    new MensajeSaliente(telefono, texto, plantilla.PlantillaMeta, plantilla.IdiomaMeta, parametros), ct));
         var ahora = reloj.GetUtcNow().UtcDateTime;
         var registro = new MensajeWhatsapp
         {
-            IdAcudiente = p.Factura.IdAcudiente, IdEstudiante = p.Factura.IdEstudiante, Telefono = telefono, Mensaje = mensaje,
+            IdAcudiente = p.Factura.IdAcudiente, IdEstudiante = p.Factura.IdEstudiante, Telefono = telefono, Mensaje = texto,
             Estado = resultado.Exito ? EstadoMensaje.Enviado : EstadoMensaje.Fallido, FechaCreacion = ahora,
             FechaEnvio = resultado.Exito ? ahora : null, Respuesta = resultado.Detalle, IdExterno = resultado.IdExterno,
         };

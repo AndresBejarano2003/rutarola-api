@@ -142,6 +142,8 @@ internal class PlantillaMensajeConfig : IEntityTypeConfiguration<PlantillaMensaj
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).HasColumnName("id_plantilla").ValueGeneratedNever();
         b.Property(x => x.Asunto).HasMaxLength(200);
+        b.Property(x => x.PlantillaMeta).HasMaxLength(512);
+        b.Property(x => x.IdiomaMeta).HasMaxLength(15);
         b.HasOne(x => x.Programacion).WithMany(p => p.Plantillas).HasForeignKey(x => x.IdProgramacion).OnDelete(DeleteBehavior.Cascade);
         // Una plantilla EN_USO por canal: la valida ServicioProgramaciones. No es índice único porque al
         // cambiar cuál está "En uso" las dos filas se actualizan en el mismo guardado y PostgreSQL no
